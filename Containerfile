@@ -5,7 +5,7 @@ USER 0:0
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 
 RUN apk add --no-cache \
-    curl=8.23.0-r5 \
+    curl=8.24.0-r0 \
     ca-certificates-bundle=20261020-r1 \
     shadow=4.20.4-r0
 
