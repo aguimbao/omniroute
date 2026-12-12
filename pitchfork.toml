@@ -1,5 +1,5 @@
 [daemons.omniroute-redis]
-run = 'podman run --replace --name omniroute-redis --network omniroute-net -p 127.0.0.1:6379:6379 -v omniroute-redis-data:/data docker.io/library/redis:alpine@sha256:cb0e32462c8623ecb76f888fce6042cba1266daf5daaae2d4dcff397f97af663 redis-server --save 60 1 --loglevel warning'
+run = 'podman run --replace --name omniroute-redis --network omniroute-net -p 127.0.0.1:6379:6379 -v omniroute-redis-data:/data docker.io/library/redis:alpine@sha256:784c64a831a6005c2f37c2a3442beb9713360aa91f4c8c89e85af2a0e8428c1d redis-server --save 60 1 --loglevel warning'
 ready_cmd = 'podman exec omniroute-redis redis-cli ping | grep -q PONG'
 
 [daemons.omniroute-app]
@@ -13,7 +13,7 @@ podman run --replace --name omniroute-app --network omniroute-net --stop-timeout
 '''
 
 [daemons.omniroute-test-redis]
-run = 'podman run --replace --name omniroute-test-redis --network omniroute-test-net -p 127.0.0.1:6389:6379 -v omniroute-test-redis-data:/data docker.io/library/redis:alpine@sha256:cb0e32462c8623ecb76f888fce6042cba1266daf5daaae2d4dcff397f97af663 redis-server --save 60 1 --loglevel warning'
+run = 'podman run --replace --name omniroute-test-redis --network omniroute-test-net -p 127.0.0.1:6389:6379 -v omniroute-test-redis-data:/data docker.io/library/redis:alpine@sha256:784c64a831a6005c2f37c2a3442beb9713360aa91f4c8c89e85af2a0e8428c1d redis-server --save 60 1 --loglevel warning'
 ready_cmd = 'podman exec omniroute-test-redis redis-cli ping | grep -q PONG'
 
 [daemons.omniroute-test-app]
