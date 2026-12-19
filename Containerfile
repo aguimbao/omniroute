@@ -7,7 +7,7 @@ SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 RUN apk add --no-cache \
     curl=8.24.0-r0 \
     ca-certificates-bundle=20261020-r1 \
-    shadow=4.20.4-r0
+    shadow=4.20.5-r0
 
 RUN mkdir -p /usr/local/bin /home/node \
     && groupadd -g 1000 node \
