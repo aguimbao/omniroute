@@ -34,7 +34,7 @@ RUN --mount=type=secret,id=GITHUB_TOKEN,uid=1000,gid=1000,mode=0444 \
     if [ -f /run/secrets/GITHUB_TOKEN ]; then GITHUB_TOKEN="$(cat /run/secrets/GITHUB_TOKEN)" && export GITHUB_TOKEN; fi \
     && mise install && mise reshim
 
-FROM docker.io/cheaperinference/omniroute:3.8.54@sha256:2c4c755a54f8ce5341bc1856580b71f47a0f16a9afab4a55f84d540810631f68
+FROM docker.io/cheaperinference/omniroute:3.8.55@sha256:cf580ab2d06161e1b5ab56fc16474344a6fb6c3dac336c7483052ca95fcaded6
 
 # Remove with the OmniRoute upgrade that includes #21144 and the Gemini part of #20857.
 RUN --network=none --mount=type=bind,source=scripts/backport-antigravity.mjs,target=/tmp/backport-antigravity.mjs \
