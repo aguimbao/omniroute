@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.0](https://github.com/aguimbao/omniroute/compare/v2.0.0...v2.1.0) (2026-12-21)
+
+
+### Features
+
+* load providers and model selections from a validated runtime catalog ([#249](https://github.com/aguimbao/omniroute/issues/249)) ([308a6d2](https://github.com/aguimbao/omniroute/commit/308a6d26c2b5292739857b09482058acc134a5f4))
+
 ## [2.0.0](https://github.com/aguimbao/omniroute/compare/v1.7.2...v2.0.0) (2026-12-21)
 
 
