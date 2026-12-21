@@ -1,0 +1,71 @@
+diff --git a/open-sse/executors/antigravity.ts b/open-sse/executors/antigravity.ts
+--- a/open-sse/executors/antigravity.ts
++++ b/open-sse/executors/antigravity.ts
+@@ -1,6 +1,8 @@
+ import { selectHttpResponse } from "../utils/providerHttpAttempts.ts";
+ import crypto, { randomUUID } from "crypto";
+ import { isAntigravityPreResponseTimeout } from "../services/antigravityTimeout.ts";
++import { executeViaAgyCli, resolveAgyTransport } from "./agyCliExecutor.ts";
++import { isAgyAcpConnection } from "../services/agyTransport.ts";
+ import {
+   BaseExecutor,
+   mergeUpstreamExtraHeaders,
+@@ -738,6 +803,22 @@ type AntigravityAttemptOutcome =
+   | { action: "return"; result: SsePassthroughResult }
+   | { action: "retry"; sameUrl: boolean; lastStatus?: number };
+
++/**
++ * The refresh verdict for a connection the agy CLI signs in.
++ *
++ * A converted connection may still carry the refresh token it had on HTTP, and
++ * the refresh path used to spend it — plus a project bootstrap — against Google
++ * for an account that is served by the CLI. Refuse instead of spending it.
++ */
++function agyAcpRefreshRefusal(log?: ExecutorLog | null): AntigravityCredentials {
++  log?.info?.("TOKEN", "Antigravity runs on the ACP transport — the agy CLI owns this sign-in");
++  return {
++    error: "unrecoverable_refresh_error",
++    code: "agy_acp_owns_sign_in",
++    reason: "this connection is served by the agy CLI; OmniRoute holds no token to refresh",
++  } as unknown as AntigravityCredentials;
++}
++
+ export class AntigravityExecutor extends BaseExecutor {
+   streamReadinessTimeoutMs?: number;
+
+@@ -1077,6 +1159,9 @@ export class AntigravityExecutor extends BaseExecutor {
+     credentials: AntigravityCredentials,
+     log?: ExecutorLog | null
+   ): Promise<AntigravityCredentials | null> {
++    const acp = { provider: this.provider, providerSpecificData: credentials.providerSpecificData };
++    if (isAgyAcpConnection(acp)) return agyAcpRefreshRefusal(log);
++
+     if (!credentials.refreshToken) return null;
+
+     try {
+@@ -1411,6 +1496,25 @@ export class AntigravityExecutor extends BaseExecutor {
+    * exactly the same single call as before (zero extra upstream requests).
+    */
+   async execute(input: AntigravityExecuteInput) {
++    // The ACP transport is opt-in and off by default, so HTTP is unchanged for
++    // every connection that has not asked for it (see agyCliExecutor.ts).
++    if (resolveAgyTransport(input.credentials) === "acp") {
++      const { response, url } = await executeViaAgyCli({
++        model: input.model,
++        body: input.body,
++        stream: input.stream,
++        credentials: input.credentials,
++        signal: input.signal,
++      });
++      return {
++        response,
++        url,
++        headers: {},
++        transformedBody: input.body,
++        transport: "agy-cli",
++      };
++    }
++
+     // The Cloud Code IDE catalog can omit Gemini 4 coding tiers even when the
+     // account offers them in the native app/CLI. Select the CLI transport for
+     // Hydrogen only, without mutating the stored account or probing another ID.

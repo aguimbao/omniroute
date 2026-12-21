@@ -6,14 +6,22 @@ description = 'Waits for server healthcheck, then runs automatic provider provis
 shell = 'nu -c'
 run = '''
 const MAPPING = [
-    {provider: "agy", oauth: "agy"}
+    {provider: "agy"}
     {provider: "codex", oauth: "codex"}
-    {env: "ANTHROPIC_API_KEY", provider: "anthropic"}
+    {env: "ANTHROPIC_API_KEY_1", provider: "anthropic"}
+    {env: "ANTHROPIC_API_KEY_2", provider: "anthropic", name: "auto-2"}
     {env: "OPENROUTER_API_KEY", provider: "openrouter"}
     {env: "OPENCODE_ZEN_API_KEY", provider: "opencode-zen"}
     {env: "NVIDIA_NIM_API_KEY", provider: "nvidia"}
     {env: "TOKENROUTER_API_KEY", provider: "tokenrouter", psd: {consoleApiKey: "TOKENROUTER_MANAGEMENT_KEY"}}
     {env: "ORCAROUTER_API_KEY", provider: "orcarouter"}
+    {env: "KILO_API_KEY", provider: "kilo-gateway"}
+    {env: "NARAROUTER_API_KEY", provider: "nara"}
+    {env: "TOKENHARBOR_API_KEY", provider: "tokenharbor"}
+    {env: "GONKA_BROKER_API_KEY", provider: "openai-compatible-chat-gonka-broker", prefix: "gonka-broker", baseUrl: "https://proxy.gonkabroker.com/v1"}
+    {env: "ZYLO_API_KEY", provider: "zylo-api", manualModels: true}
+    {env: "SEPTOR_API_KEY", provider: "septor"}
+    {env: "DEEPSEEK_API_KEY", provider: "deepseek"}
 ]
 
 const MODEL_COMBOS = []
@@ -22,30 +30,14 @@ const MODEL_COMBOS = []
 # Only fields that differ from OmniRoute's own metadata are set.
 const VISIBLE_MODELS = {
     agy: {
-        "gemini-3.8-flash-tiered": {efforts: [low medium high]}
-        "gemini-4-hydrogen-sonar": {}
         "gemini-4-hydrogen-low": {}
         "gemini-4-hydrogen-medium": {}
         "gemini-4-hydrogen-high": {}
         "gemini-4-hydrogen-xhigh": {}
-        "gemini-4-hydrogen-tiered-high": {}
-        "gemini-4-hydrogen-tiered-xhigh": {}
-        "gemini-4-argon-low": {}
-        "gemini-4-argon-medium": {}
-        "gemini-4-argon-high": {}
-        "gemini-4-carbon-low": {}
-        "gemini-4-carbon-medium": {}
-        "gemini-4-carbon-high": {}
-        "gemini-4-neon-low": {}
-        "gemini-4-neon-medium": {}
-        "gemini-4-neon-high": {}
-        "gemini-4-neon-xhigh": {}
-        "claude-opus-5-5-low": {}
-        "claude-opus-5-5-medium": {}
-        "claude-opus-5-5-high": {}
-        "claude-sonnet-5-5-low": {}
-        "claude-sonnet-5-5-medium": {}
-        "claude-sonnet-5-5-high": {}
+        "gemini-helium-low": {}
+        "gemini-helium-medium": {}
+        "gemini-helium-high": {}
+        "gemini-helium-xhigh": {}
     }
     nvidia: {
         "moonshotai/kimi-k3.1-pro": {output: 65536, efforts: [low medium high max]}
@@ -53,22 +45,47 @@ const VISIBLE_MODELS = {
         "z-ai/glm-5.3-flash": {context: 1000000, output: 131072, efforts: [low high max]}
     }
     "opencode-zen": {
-        "tidepool-alpha-free": {context: 1048576, output: 131072, efforts: [low medium high xhigh max]}
-        "beam-free": {context: 1048576, output: 131072, efforts: [low medium high xhigh max]}
         "deepseek-v4.1-flash-free": {context: 200000, output: 32000, efforts: [low high max]}
-        "mimo-v2.6-flash-free": {context: 200000, output: 32000}
+        "muse-ember-1.1-free": {context: 1048576, output: 270000}
+        "hy4-flash-free": {context: 1048576, output: 65536}
+    }
+    "kilo-gateway": {
+        "prime-intellect/intellect-4:free": {}
+    }
+    "gonka-broker": {
+        "zai-org/GLM-5.3-Flash": {efforts: [low high max], vision: false}
+    }
+    "zylo-api": {
+        "kimi-k3.1-pro": {context: 1048576, custom: {supportsVision: true}}
+        "glm-5.3-flash": {context: 1048576, custom: {supportsVision: true}}
+    }
+    nara: {
+        "glm-5.3-flash-free": {context: 256000}
+    }
+    septor: {
+        "deepseek-v4.1-flash-free": {}
+        "glm-5.3-flash-free": {}
+    }
+    openrouter: {
+        "z-ai/glm-5.3:free": {}
+        "prime-intellect/intellect-4:free": {}
+    }
+    tokenrouter: {
+        "deepseek/deepseek-v4.1-flash-1214-free": {}
     }
     orcarouter: {
-        "tencent/hy4-preview-free": {context: 1000000, output: 65536, efforts: [low high]}
-        "deepseek/deepseek-v4.1-flash-free": {context: 1000000, output: 384000, efforts: [low high max]}
-        "tencent/hy3-free": {context: 256000, output: 128000}
+        "deepseek/deepseek-v4.1-flash-1214-free": {context: 1048576, output: 384000, efforts: [low high max]}
         "z-ai/glm-5.3-flash-free": {context: 1000000, output: 128000, efforts: [low high max]}
     }
     codex: {
+        "gpt-6.3-astra": {}
         "gpt-6.2-sol": {output: 128000, efforts: [low medium high xhigh max ultra]}
         "gpt-6.2-astra": {output: 128000, efforts: [low medium high xhigh max ultra]}
         "gpt-6.1-terra": {output: 128000, efforts: [low medium high xhigh max ultra]}
         "gpt-6-luna": {}
+    }
+    deepseek: {
+        "deepseek-flash": {}
     }
     anthropic: {
         "claude-fable-5-2": {efforts: [low medium high xhigh max]}
@@ -78,7 +95,7 @@ const VISIBLE_MODELS = {
     }
 }
 
-const OVERRIDE_KEYS = [[field key]; [context context_length] [output max_output_tokens] [efforts reasoning_efforts]]
+const OVERRIDE_KEYS = [[field key]; [context context_length] [output max_output_tokens] [efforts reasoning_efforts] [vision vision]]
 
 def usable [raw: string] {
     let v = $raw | str trim
@@ -88,14 +105,84 @@ def usable [raw: string] {
     true
 }
 
-def extra-psd [m: record] {
+def provider-settings [m: record] {
+    let discover = not ($m.manualModels? | default false)
     $m | get -o psd | default {} | items {|field, env_name|
         {field: $field, value: ($env | get -o $env_name | default "" | str trim)}
-    } | where {|r| usable $r.value } | reduce --fold {} {|r, acc| $acc | merge {($r.field): $r.value}}
+    } | where {|r| usable $r.value } | reduce --fold {autoSync: $discover, autoFetchModels: $discover} {|r, acc| $acc | merge {($r.field): $r.value}}
 }
 
-def find-auto [conns: list, provider: string] {
-    $conns | where {|c| ($c | get -o provider) == $provider and ($c | get -o name) == "auto" and (($c | get -o authType | default "") in ["apikey" ""])} | get -o 0
+def find-auto [conns: list, provider: string, name: string] {
+    $conns | where {|c| ($c | get -o provider) == $provider and ($c | get -o name) == $name and (($c | get -o authType | default "") in ["apikey" ""])} | get -o 0
+}
+
+def ensure-node [base: string, headers: record, m: record, existing: any] {
+    let url = $"($base)/api/provider-nodes"
+    let nodes = (http get --headers $headers $url | get nodes)
+    let matches = ($nodes | where {|n| $n.id == $m.provider or (($n.prefix? | default "" | str lowercase) == $m.prefix) })
+    let spec = {type: "openai-compatible", apiType: "chat", prefix: $m.prefix, baseUrl: $m.baseUrl}
+    let node = if ($matches | is-empty) and $existing == null {
+        let body = ($spec | merge {name: $m.prefix, providerIdSuffix: $m.prefix})
+        http post --content-type application/json --headers $headers $url $body | get node
+    } else if ($matches | length) == 1 { $matches.0 } else { null }
+    let psd = ($existing | get -o providerSpecificData | default {})
+    if $node == null { error make {msg: $"Ambiguous or missing provider node: ($m.prefix)"} }
+    let conflict = ($node.id != $m.provider or ($node | select -o type apiType prefix baseUrl) != $spec)
+    let mismatch = ($existing != null and ($psd | select -o apiType prefix baseUrl) != ($spec | reject type))
+    let custom = ([$node $psd] | any {|row| ($row | select -o chatPath modelsPath customHeaders customJsonConfig | values | any {|v| $v | is-not-empty}) })
+    if $conflict or $mismatch or $custom {
+        error make {msg: $"Conflicting or missing provider node: ($m.prefix)"}
+    }
+}
+
+def visibility-ids [models: record, mapping: list] {
+    $models | items {|p, ms|
+        let providers = ([$p] | append ($mapping | where {|m| $m.prefix? == $p} | each {|m| $m.provider}))
+        $providers | each {|provider| $ms | columns | each {|id| $"($provider)/($id)"}} | flatten
+    } | flatten | uniq
+}
+
+def ensure-custom-models [base: string, headers: record, provider: string] {
+    let models = ($VISIBLE_MODELS | get -o $provider | default {} | transpose id meta | where {|m| $m.meta.custom? != null})
+    if ($models | is-empty) { return }
+    let url = $"($base)/api/provider-models"
+    let existing = (http get --headers $headers $"($url)?provider=($provider)" | get models)
+    for m in $models {
+        if ($existing | any {|row| $row.id == $m.id}) { continue }
+        let body = ($m.meta.custom | merge {provider: $provider, modelId: $m.id})
+        http post --content-type application/json --headers $headers $url $body | ignore
+    }
+}
+
+def apply-overrides [base: string, headers: record] {
+    let wanted = ($VISIBLE_MODELS | items {|p, ms|
+        $ms | items {|id, meta|
+            $OVERRIDE_KEYS | where {|k| ($meta | get -o $k.field) != null} | each {|k|
+                {target: $"($p)/($id)", key: $k.key, value: ($meta | get $k.field)}
+            }
+        } | flatten
+    } | flatten)
+    mut ovr_done = false
+    for ovr_try in 1..5 {
+        try {
+            let current = (http get --headers $headers $"($base)/api/model-capability-overrides" | get overrides)
+            let pending = ($wanted | where {|w| ($current | where {|c| $c.target == $w.target and $c.key == $w.key and $c.value == $w.value} | is-empty)})
+            for w in $pending {
+                let value = (if $w.key == "reasoning_efforts" { $w.value | str join "," } else { $w.value })
+                http patch --content-type application/json --headers $headers $"($base)/api/model-capability-overrides" {target: $w.target, key: $w.key, value: $value} | ignore
+                print $"[provision] override ($w.target) ($w.key) set to ($w.value | to nuon)"
+            }
+            print $"[provision] model overrides in sync — ($wanted | length) entries, ($pending | length) changed"
+            $ovr_done = true
+            break
+        } catch {|err|
+            print $"[provision] model overrides attempt ($ovr_try)/5 FAILED — ($err.msg | str substring 0..800)"
+            if $ovr_try < 5 { sleep 2sec }
+        }
+    }
+    if not $ovr_done {
+        error make { msg: "applying model overrides failed after 5 attempts" }
+    }
 }
 
 def restore-oauth [base: string, headers: record] {
@@ -108,30 +195,22 @@ def restore-oauth [base: string, headers: record] {
     let saved = ($raw | from json)
     let existing = (http get --headers $headers $"($base)/api/providers" | get -o connections | default [])
 
-    for m in ($MAPPING | where {|m| ($m | get -o oauth) != null }) {
+    for m in ($MAPPING | where {|m| ($m | get -o oauth) == "codex" }) {
         let known = ($existing | where {|c| ($c | get -o provider) == $m.provider} | each {|c| $c | get -o email | default ""})
         for e in ($saved | get -o $m.provider | default []) {
             if $e.email in $known {
-                print $"[provision] ($m.provider): ($e.email) already connected — skipping restore"
+                print "[provision] Codex already connected — skipping restore"
                 continue
             }
             try {
-                let res = (match $m.oauth {
-                    "codex" => {
-                        http post --content-type application/json --headers $headers $"($base)/api/oauth/codex/import" {accounts: [$e]}
-                    }
-                    "agy" => {
-                        http post --content-type application/json --headers $headers $"($base)/api/oauth/agy/import-token" {token: $e.refreshToken}
-                    }
-                })
-                let summary = ($res | to json --raw | str substring 0..400)
+                let res = (http post --content-type application/json --headers $headers $"($base)/api/oauth/codex/import" {accounts: [$e]})
                 if ($res | get -o success | default true) == false {
-                    print $"[provision] ($m.provider): ($e.email) restore FAILED — ($summary)"
+                    print "[provision] Codex restore failed"
                 } else {
-                    print $"[provision] ($m.provider): ($e.email) restored from backup — ($summary)"
+                    print "[provision] Codex restored from backup"
                 }
-            } catch {|err|
-                print $"[provision] ($m.provider): ($e.email) restore FAILED — ($err.msg | str substring 0..800)"
+            } catch {
+                print "[provision] Codex restore failed"
             }
         }
     }
@@ -181,9 +260,11 @@ def do-provision [] {
             print $"[provision] ($m.provider): no usable ($env_name) — skipped"
             continue
         }
-        let psd = ({autoSync: true, autoFetchModels: true} | merge (extra-psd $m))
-        let existing_auto = (find-auto $all $m.provider)
+        let psd = (provider-settings $m)
+        let name = ($m | get -o name | default "auto")
+        let existing_auto = (find-auto $all $m.provider $name)
 
+        if ($m.prefix? | is-not-empty) { ensure-node $base $headers $m $existing_auto }
         if ($existing_auto | is-not-empty) {
             let cid = ($existing_auto | get -o id)
             let update_body = {
@@ -209,7 +290,7 @@ def do-provision [] {
             let body = {
                 provider: $m.provider
                 providerSpecificData: $psd
-                entries: [{name: "auto", apiKey: ($value | str trim)}]
+                entries: [{name: $name, apiKey: ($value | str trim)}]
             }
             mut success = false
             for bulk_try in 1..5 {
@@ -225,7 +306,7 @@ def do-provision [] {
                         break
                     }
                     $all = $relisted
-                    if (find-auto $all $m.provider | is-not-empty) {
+                    if (find-auto $all $m.provider $name | is-not-empty) {
                         print $"[provision] ($m.provider): verified connection already created"
                         $success = true
                         break
@@ -254,8 +335,8 @@ def do-provision [] {
         }
     }
 
-    try { restore-oauth $base $headers } catch {|err|
-        print $"[provision] OAuth restore FAILED — ($err.msg | str substring 0..800)"
+    try { restore-oauth $base $headers } catch {
+        print "[provision] OAuth restore FAILED"
     }
 
     mut refreshed = false
@@ -307,18 +388,14 @@ def do-provision [] {
         let cid = $conn | get -o id
         if ($cid | is-empty) { continue }
         let psd = ($conn | get -o providerSpecificData | default {})
-        let needs_auto_sync = (($psd | get -o autoSync | default false) != true)
-        let needs_auto_fetch = (($psd | get -o autoFetchModels | default false) != true)
-        let match_m = ($MAPPING | where {|x| $x.provider == ($conn | get -o provider)} | get -o 0)
-        let extra = (if ($match_m | is-not-empty) { extra-psd $match_m } else { {} })
-        let needs_extra = ($extra | items {|k, v| ($psd | get -o $k) != $v} | any {|x| $x})
-
-        if $needs_auto_sync or $needs_auto_fetch or $needs_extra {
+        let mapping = ($MAPPING | where provider == $conn.provider | first)
+        let settings = (provider-settings $mapping)
+        if ($settings | items {|k, v| ($psd | get -o $k) != $v} | any {|x| $x}) {
             mut updated = false
             for upd_try in 1..5 {
                 try {
                     http put --content-type application/json --headers $headers $"($base)/api/providers/($cid)" {
-                        providerSpecificData: ($psd | merge {autoSync: true, autoFetchModels: true} | merge $extra)
+                        providerSpecificData: ($psd | merge $settings)
                     }
                     print $"[provision] '($name)': provider settings updated"
                     $updated = true
@@ -330,12 +407,12 @@ def do-provision [] {
             }
             if not $updated { continue }
         }
-        mut synced = false
+        ensure-custom-models $base $headers $conn.provider
+        if not $settings.autoSync { continue }
         for sync_try in 1..5 {
             try {
                 http post --content-type application/json --headers $headers $"($base)/api/providers/($cid)/sync-models?mode=import" {}
                 print $"[provision] '($name)': model catalog imported"
-                $synced = true
                 break
             } catch {|err|
                 print $"[provision] '($name)': sync attempt ($sync_try)/5 FAILED — ($err.msg | str substring 0..800)"
@@ -356,6 +433,8 @@ def do-provision [] {
         print $"[provision] catalog list FAILED — falling back to connection providers ($err.msg | str substring 0..800)"
     }
     let conn_providers = ($all | default [] | each {|c| $c | get -o provider | default ""} | where {|p| ($p | is-not-empty)} | uniq)
+    # Rankings require Arena scores, and the model catalog hides unavailable local CLIs.
+    let noauth_ids = (open /opt/noauth-providers.json)
     mut free_ids = []
     try {
         $free_ids = (http get --headers $headers $"($base)/api/free-provider-rankings?limit=100" | get -o rankings | default [] | each {|r| $r | get -o id | default ""})
@@ -363,8 +442,8 @@ def do-provision [] {
     } catch {|err|
         print $"[provision] free providers list FAILED — ($err.msg | str substring 0..200)"
     }
-    let denylist = ($allow | append ["auto", "unknown"] | uniq)
-    let blocked = ($catalog_ids | append $conn_providers | append $free_ids | where {|p| ($p | is-not-empty)} | uniq | where {|p| $p not-in $denylist})
+    let denylist = ($allow | append ($MAPPING | each {|m| $m.prefix?}) | append ["auto", "unknown"] | uniq)
+    let blocked = ($catalog_ids | append $conn_providers | append $noauth_ids | append $free_ids | where {|p| ($p | is-not-empty)} | uniq | where {|p| $p not-in $denylist})
 
     mut done = false
     for blk_try in 1..5 {
@@ -388,15 +467,18 @@ def do-provision [] {
         error make { msg: "blocking providers failed after 5 attempts" }
     }
 
-    let visible = ($VISIBLE_MODELS | items {|p, ms| $ms | columns | each {|id| $"($p)/($id)"}} | flatten)
+    let visible = (visibility-ids $VISIBLE_MODELS $MAPPING)
+    if ($visible | is-empty) { error make {msg: 'Refusing unrestricted empty model allowlist'} }
+    let catalog_settings = {hideAutoCombos: true, hideNoThinkVariants: true, leanCatalog: false}
     mut vis_done = false
     for vis_try in 1..5 {
         try {
-            let current = (http get --headers $headers $"($base)/api/settings" | get -o modelVisibilityAllowlist | default [])
-            if ($visible | sort) == ($current | sort) {
+            let settings = (http get --headers $headers $"($base)/api/settings")
+            let current = ($settings | get -o modelVisibilityAllowlist | default [])
+            if ($visible | sort) == ($current | sort) and ($settings | select -o hideAutoCombos hideNoThinkVariants leanCatalog) == $catalog_settings {
                 print $"[provision] model allowlist unchanged — ($visible | length) models"
             } else {
-                http patch --content-type application/json --headers $headers $"($base)/api/settings" {modelVisibilityAllowlist: $visible}
+                http patch --content-type application/json --headers $headers $"($base)/api/settings" ($catalog_settings | insert modelVisibilityAllowlist $visible)
                 print $"[provision] modelVisibilityAllowlist set to ($visible | length) models"
             }
             $vis_done = true
@@ -410,39 +492,7 @@ def do-provision [] {
         error make { msg: "setting the model allowlist failed after 5 attempts" }
     }
 
-    let wanted = ($VISIBLE_MODELS | items {|p, ms|
-        $ms | items {|id, meta|
-            $OVERRIDE_KEYS | where {|k| ($meta | get -o $k.field) != null} | each {|k|
-                {target: $"($p)/($id)", key: $k.key, value: ($meta | get $k.field)}
-            }
-        } | flatten
-    } | flatten)
-    mut ovr_done = false
-    for ovr_try in 1..5 {
-        try {
-            let current = (http get --headers $headers $"($base)/api/model-capability-overrides" | get -o overrides | default [])
-            let pending = ($wanted | where {|w| ($current | where {|c| $c.target == $w.target and $c.key == $w.key and $c.value == $w.value} | is-empty)})
-            for w in $pending {
-                let value = (if $w.key == "reasoning_efforts" { $w.value | str join "," } else { $w.value })
-                http patch --content-type application/json --headers $headers $"($base)/api/model-capability-overrides" {target: $w.target, key: $w.key, value: $value}
-                print $"[provision] override ($w.target) ($w.key) set to ($w.value | to nuon)"
-            }
-            let stale = ($current | where {|c| ($wanted | where {|w| $w.target == $c.target and $w.key == $c.key} | is-empty)})
-            for c in $stale {
-                http delete --headers $headers $"($base)/api/model-capability-overrides?({target: $c.target, key: $c.key} | url build-query)"
-                print $"[provision] override ($c.target) ($c.key) removed — not in VISIBLE_MODELS"
-            }
-            print $"[provision] model overrides in sync — ($wanted | length) entries, ($pending | length) changed, ($stale | length) removed"
-            $ovr_done = true
-            break
-        } catch {|err|
-            print $"[provision] model overrides attempt ($ovr_try)/5 FAILED — ($err.msg | str substring 0..800)"
-            if $ovr_try < 5 { sleep 2sec }
-        }
-    }
-    if not $ovr_done {
-        error make { msg: "applying model overrides failed after 5 attempts" }
-    }
+    apply-overrides $base $headers
 
     mut existing_combos = []
     for combo_list_try in 1..5 {

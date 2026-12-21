@@ -18,7 +18,7 @@ function decrypt(value) {
 }
 
 const file = `${process.env.DATA_DIR ?? "/app/data"}/storage.sqlite`;
-const out = {};
+const out = Object.create(null);
 
 if (existsSync(file)) {
   const db = new DatabaseSync(file, { readOnly: true });
@@ -35,7 +35,14 @@ if (existsSync(file)) {
         )
         .all()
     : [];
+  if (hasTable && process.argv.includes("--include-acp")) {
+    const { exportAcp } = await import("./agy-state.mjs");
+    const accounts = exportAcp(db, process.env.DATA_DIR ?? "/app/data");
+    if (accounts.length) out.agyAcp = accounts;
+  }
+  db.close();
   for (const row of rows) {
+    if (row.provider === "agyAcp") throw Error("Reserved backup key");
     (out[row.provider] ??= []).push({
       email: row.email,
       accessToken: decrypt(row.access_token),

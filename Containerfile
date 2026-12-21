@@ -29,16 +29,19 @@ ENV PATH=/home/node/.local/share/mise/shims:${PATH}
 
 USER 1000:1000
 WORKDIR /app
-RUN --mount=type=secret,id=GITHUB_TOKEN,uid=1000,gid=1000,mode=0444 \
-    --mount=type=cache,target=/home/node/.cache/mise,uid=1000,gid=1000 \
-    if [ -f /run/secrets/GITHUB_TOKEN ]; then GITHUB_TOKEN="$(cat /run/secrets/GITHUB_TOKEN)" && export GITHUB_TOKEN; fi \
-    && mise install && mise reshim
+RUN --mount=type=cache,target=/home/node/.cache/mise,uid=1000,gid=1000 \
+    mise install && mise reshim
 
-FROM docker.io/cheaperinference/omniroute:3.8.54@sha256:2c4c755a54f8ce5341bc1856580b71f47a0f16a9afab4a55f84d540810631f68
+# Stock rollback reference only; build with agy/build.nu.
+# FROM docker.io/cheaperinference/omniroute:3.8.55@sha256:92329fb56a0bc7f938e6919e53c678f925e88f6f2933de96b8a36373104d1ac1
+FROM localhost/omniroute-acp-base:local
 
-# Remove with the OmniRoute upgrade that includes #21144 and the Gemini part of #20857.
-RUN --network=none --mount=type=bind,source=scripts/backport-antigravity.mjs,target=/tmp/backport-antigravity.mjs \
-    node /tmp/backport-antigravity.mjs
+USER 0:0
+RUN apk add --no-cache eudev-libs=3.2.14-r51
+RUN --mount=type=bind,source=noauth.ts,target=/tmp/noauth.ts \
+    node --input-type=module -e 'import { NOAUTH_PROVIDERS } from "file:///tmp/noauth.ts"; \
+      const ids = Object.keys(NOAUTH_PROVIDERS); if (!ids.length) throw Error("Empty No Auth registry"); \
+      console.log(JSON.stringify(ids))' > /opt/noauth-providers.json
 
 LABEL org.opencontainers.image.title="omniroute" \
     org.opencontainers.image.description="Omniroute service" \
@@ -50,7 +53,12 @@ COPY --from=tools --chown=1000:1000 /home/node/.local/share/mise /home/node/.loc
 
 COPY --chown=1000:1000 .miserc.toml /app/.miserc.toml
 COPY --chown=1000:1000 .mise/config.toml .mise/config.proton-pass.toml .mise/config.fnox.toml .mise/config.app.toml .mise/mise*.lock /app/.mise/
+COPY --chmod=0555 setup-agy /usr/local/bin/setup-agy
 COPY --chmod=755 entrypoint.nu /app/entrypoint.nu
+
+ENV OMNIROUTE_EMERGENCY_FALLBACK=false
+ENV MODELS_CATALOG_PREFIX_MODE=canonical
+ENV OMNIROUTE_DISABLE_THINKING_LEVEL_VARIANTS=true
 
 ENV MISE_TRUSTED_CONFIG_PATHS=/app
 ENV MISE_ENV=app

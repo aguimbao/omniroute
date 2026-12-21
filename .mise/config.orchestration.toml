@@ -1,78 +1,106 @@
 [tools]
 'aqua:jdx/pitchfork' = '2.39.0'
 
-[tasks.up]
-description = 'Create stack resources and start daemons via pitchfork. Supports pull/build and test isolation'
+[tasks.setup]
+description = 'Prepare the stack image, persistent resources and verified agy CLI cache'
 shell = 'nu -c'
 usage = '''
-flag "-b --build" help="Build Omniroute image locally instead of pulling"
+flag "-b --build" help="Build Omniroute ACP image locally instead of pulling"
 flag "-n --no-cache" help="Bypass cache for local image build"
 flag "-t --test" help="Use test isolated stack (omniroute-test-*)"
-flag "-f --force-restart" help="Restart daemons if already running"
 '''
 run = '''
 const OMNIROUTE_IMAGE = "ghcr.io/aguimbao/omniroute:1.7.1@sha256:c9f7e373a3d12c3661d26299625f89628d9a5cbe97066654e3fe8e8b9459661f"
 
-def volume-exists [name: string] {
-  (podman volume inspect $name | complete | get exit_code) == 0
-}
-
-def network-exists [name: string] {
-  (podman network inspect $name | complete | get exit_code) == 0
-}
-
-def image-exists [name: string] {
-  (podman image exists $name | complete | get exit_code) == 0
-}
-
 let build_requested = (($env.usage_build? | default "false") == "true")
 let no_cache = (($env.usage_no_cache? | default "false") == "true")
 let is_test = (($env.usage_test? | default "false") == "true")
-let is_force = (($env.usage_force_restart? | default "false") == "true")
-let force_args = if $is_force { ["--force"] } else { [] }
-
+let prefix = if $is_test { "omniroute-test" } else { "omniroute" }
+let redis_image = (open pitchfork.toml | get daemons | get $"($prefix)-redis" | get run | split row ' ' | where {|arg| $arg =~ '^docker\.io/library/redis:[^@]+@sha256:[a-f0-9]{64}$' } | first)
 let target_img = if $is_test { "localhost/omniroute:test" } else { "localhost/omniroute:latest" }
+let cache = $"($prefix)-agy-cache"
+
+if not $is_test {
+  for name in [omniroute-app-data omniroute-redis-data] {
+    if ((podman volume inspect $name | complete).exit_code != 0) {
+      error make { msg: $"Missing existing production volume ($name); restore it before setup." }
+    }
+  }
+}
 
 if $build_requested {
   let build_flags = if $no_cache { ["--no-cache"] } else { [] }
-  let gh_token_var = if ($env.GH_TOKEN? | is-not-empty) { "GH_TOKEN" } else if ($env.GITHUB_TOKEN? | is-not-empty) { "GITHUB_TOKEN" } else { "" }
-  let secret_flags = if ($gh_token_var | is-not-empty) {
-    ["--secret", $"id=GITHUB_TOKEN,env=($gh_token_var)"]
-  } else { [] }
-  podman build ...$build_flags ...$secret_flags --format docker -t $target_img .
+  nu --no-config-file agy/build.nu podman $target_img ...$build_flags
 } else {
-  if not (image-exists $OMNIROUTE_IMAGE) {
+  if ((podman image exists $OMNIROUTE_IMAGE | complete).exit_code != 0) {
     podman pull $OMNIROUTE_IMAGE
   }
+}
+
+let image = if $build_requested { $target_img } else { $OMNIROUTE_IMAGE }
+if ((podman volume inspect $cache | complete).exit_code != 0) {
+  podman volume create $cache
+}
+podman run --rm --pull=never --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges -v $"($cache):/cache:U" --entrypoint /usr/local/bin/setup-agy $image setup
+
+if not $build_requested {
   podman tag $OMNIROUTE_IMAGE $target_img
 }
 
+if ((podman image exists $redis_image | complete).exit_code != 0) {
+  podman pull $redis_image
+}
+
 if $is_test {
-  if not (volume-exists omniroute-test-app-data) {
-    podman volume create omniroute-test-app-data
-  }
-
-  if not (volume-exists omniroute-test-redis-data) {
-    podman volume create omniroute-test-redis-data
-  }
-
-  if not (network-exists omniroute-test-net) {
-    podman network create omniroute-test-net
-  }
-} else {
-  if not (volume-exists omniroute-app-data) {
-    podman volume create omniroute-app-data
-  }
-
-  if not (volume-exists omniroute-redis-data) {
-    podman volume create omniroute-redis-data
-  }
-
-  if not (network-exists omniroute-net) {
-    podman network create omniroute-net
+  for name in [omniroute-test-app-data omniroute-test-redis-data] {
+    if ((podman volume inspect $name | complete).exit_code != 0) {
+      podman volume create $name
+    }
   }
 }
 
+let network = $"($prefix)-net"
+if ((podman network inspect $network | complete).exit_code != 0) {
+  podman network create $network
+}
+'''
+
+[tasks.up]
+description = 'Start prepared stack daemons via pitchfork'
+shell = 'nu -c'
+usage = '''
+flag "-t --test" help="Use test isolated stack (omniroute-test-*)"
+flag "-f --force-restart" help="Restart daemons if already running"
+'''
+run = '''
+
+let is_test = (($env.usage_test? | default "false") == "true")
+let is_force = (($env.usage_force_restart? | default "false") == "true")
+let force_args = if $is_force { ["--force"] } else { [] }
+let prefix = if $is_test { "omniroute-test" } else { "omniroute" }
+let redis_image = (open pitchfork.toml | get daemons | get $"($prefix)-redis" | get run | split row ' ' | where {|arg| $arg =~ '^docker\.io/library/redis:[^@]+@sha256:[a-f0-9]{64}$' } | first)
+let target_img = if $is_test { "localhost/omniroute:test" } else { "localhost/omniroute:latest" }
+let setup_cmd = if $is_test { "mise run setup --test" } else { "mise run setup" }
+
+if ((podman image exists $target_img | complete).exit_code != 0) {
+  error make { msg: $"Missing stack image. Run ($setup_cmd) first." }
+}
+if ((podman image exists $redis_image | complete).exit_code != 0) {
+  error make { msg: $"Missing Redis image. Run ($setup_cmd) first." }
+}
+for name in [$"($prefix)-app-data" $"($prefix)-redis-data" $"($prefix)-agy-cache"] {
+  if ((podman volume inspect $name | complete).exit_code != 0) {
+    error make { msg: $"Missing volume ($name). Run ($setup_cmd) first." }
+  }
+}
+if ((podman network inspect $"($prefix)-net" | complete).exit_code != 0) {
+  error make { msg: $"Missing stack network. Run ($setup_cmd) first." }
+}
+
+let checked = (podman run --rm --pull=never --network none --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges -v $"($prefix)-agy-cache:/cache:ro" --entrypoint /usr/local/bin/setup-agy $target_img verify | complete)
+if $checked.exit_code != 0 {
+  error make { msg: $"Missing ACP image or invalid agy cache. Run ($setup_cmd) first." }
+}
 mut pat = ($env.PROTON_PASS_PERSONAL_ACCESS_TOKEN? | default "" | str trim)
 let secret_name = if $is_test { "omniroute-test-proton-pass-pat" } else { "omniroute-proton-pass-pat" }
 let secret_exists = (podman secret exists $secret_name | complete | get exit_code) == 0
@@ -141,15 +169,25 @@ def backup-connections [] {
     return
   }
 
+  let exists = (podman container exists omniroute-app | complete)
+  if $exists.exit_code == 0 {
+    let stopped = (podman stop --time 40 omniroute-app | complete)
+    if $stopped.exit_code != 0 { error make {msg: 'Application stop failed; refusing export'} }
+  } else if $exists.exit_code != 1 {
+    error make {msg: 'Cannot verify application state; refusing export'}
+  }
+  let writers = (podman ps --filter volume=omniroute-app-data --quiet | complete)
+  if $writers.exit_code != 0 or ($writers.stdout | str trim | is-not-empty) {
+    error make {msg: 'Could not confirm stopped application volume; refusing export'}
+  }
   mise run setup-pass-cli
-  podman stop --time 40 omniroute-app | complete | ignore
 
   let exported = (
-    fnox -c fnox.omniroute.toml exec -P omniroute -- podman run --rm --user 1000:1000 -e STORAGE_ENCRYPTION_KEY -e DATA_DIR=/app/data -v omniroute-app-data:/app/data -v $"($env.PWD)/scripts/export-connections.mjs:/export-connections.mjs:ro,Z" --entrypoint node localhost/omniroute:latest --no-warnings /export-connections.mjs
+    fnox -c fnox.omniroute.toml exec -P omniroute -- podman run --rm --pull=never --network none --user 1000:1000 -e STORAGE_ENCRYPTION_KEY -e DATA_DIR=/app/data -v omniroute-app-data:/app/data -v $"($env.PWD)/scripts/export-connections.mjs:/export-connections.mjs:ro,Z" --entrypoint node localhost/omniroute:latest --no-warnings /export-connections.mjs
     | complete
   )
   if $exported.exit_code != 0 {
-    error make { msg: $"OAuth connections export failed: ($exported.stderr | str trim)" }
+    error make { msg: 'OAuth connections export failed' }
   }
 
   let fresh = ($exported.stdout | from json)
@@ -168,6 +206,9 @@ def backup-connections [] {
     return
   }
 
+  if 'agyAcp' in $merged {
+    error make {msg: 'Refusing to pass ACP state through pass-cli arguments; backup not updated'}
+  }
   pass-cli item update --share-id ($ref | get 0) --item-id ($ref | get 1) --field $"($ref | get 2)=($merged | to json --raw)"
   print $"[down] OAuth connections backed up to Proton Pass \(($fresh | columns | str join ', ')\)"
 }
@@ -223,7 +264,7 @@ if $is_test {
     }
 
     if $volumes_requested {
-      for name in [omniroute-test-app-data omniroute-test-redis-data] {
+      for name in [omniroute-test-app-data omniroute-test-redis-data omniroute-test-agy-cache] {
         if (volume-exists $name) {
           podman volume rm $name
         }
@@ -258,7 +299,7 @@ if $is_test {
     }
 
     if $volumes_requested {
-      for name in [omniroute-app-data omniroute-redis-data] {
+      for name in [omniroute-app-data omniroute-redis-data omniroute-agy-cache] {
         if (volume-exists $name) {
           podman volume rm $name
         }
@@ -284,10 +325,11 @@ run = '''
 let no_build = (($env.usage_no_build? | default "false") == "true")
 let test_result = try {
   if $no_build {
-    mise run up --test --force-restart
+    mise run setup --test
   } else {
-    mise run up --build --no-cache --test --force-restart
+    mise run setup --build --no-cache --test
   }
+  mise run up --test --force-restart
   print "[test] stack up — waiting for healthcheck"
   podman healthcheck run omniroute-test-app
   print "[test] stack healthy — waiting for provisioning"
