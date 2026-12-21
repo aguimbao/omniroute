@@ -54,6 +54,8 @@ COPY --from=tools --chown=1000:1000 /home/node/.local/share/mise /home/node/.loc
 COPY --chown=1000:1000 .miserc.toml /app/.miserc.toml
 COPY --chown=1000:1000 .mise/config.toml .mise/config.proton-pass.toml .mise/config.fnox.toml .mise/config.app.toml .mise/mise*.lock /app/.mise/
 COPY --chmod=0555 setup-agy /usr/local/bin/setup-agy
+COPY --chmod=0444 catalog.toml /opt/catalog.toml
+COPY --chmod=0444 catalog.nu /app/catalog.nu
 COPY --chmod=755 entrypoint.nu /app/entrypoint.nu
 
 ENV OMNIROUTE_EMERGENCY_FALLBACK=false

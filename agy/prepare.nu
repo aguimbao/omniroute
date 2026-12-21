@@ -17,7 +17,7 @@ export def main [repo: string, router: string, work: string] {
   check $repo $upstream
 
   mkdir $mise
-  cp ($router | path join .miserc.toml) ($router | path join entrypoint.nu) $context
+  cp ($router | path join .miserc.toml) ($router | path join entrypoint.nu) ($router | path join catalog.nu) ($router | path join runtime/catalog.toml) $context
   cp ($upstream | path join src/shared/constants/providers/noauth.ts) $context
   cd ($router | path join .mise)
   let locks = (glob --no-dir 'mise*.lock')

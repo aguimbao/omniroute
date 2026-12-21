@@ -65,7 +65,12 @@ if ((podman network inspect $network | complete).exit_code != 0) {
 }
 '''
 
+[tasks.validate-catalog]
+description = 'Validate the runtime catalog without loading credentials or starting the stack'
+run = "nu --no-config-file -c 'use catalog.nu [load-catalog]; load-catalog runtime/catalog.toml | ignore'"
+
 [tasks.up]
+depends = ['validate-catalog']
 description = 'Start prepared stack daemons via pitchfork'
 shell = 'nu -c'
 usage = '''
@@ -183,7 +188,7 @@ def backup-connections [] {
   mise run setup-pass-cli
 
   let exported = (
-    fnox -c fnox.omniroute.toml exec -P omniroute -- podman run --rm --pull=never --network none --user 1000:1000 -e STORAGE_ENCRYPTION_KEY -e DATA_DIR=/app/data -v omniroute-app-data:/app/data -v $"($env.PWD)/scripts/export-connections.mjs:/export-connections.mjs:ro,Z" --entrypoint node localhost/omniroute:latest --no-warnings /export-connections.mjs
+    fnox -c runtime/fnox.omniroute.toml exec -P omniroute -- podman run --rm --pull=never --network none --user 1000:1000 -e STORAGE_ENCRYPTION_KEY -e DATA_DIR=/app/data -v omniroute-app-data:/app/data -v $"($env.PWD)/scripts/export-connections.mjs:/export-connections.mjs:ro,Z" --entrypoint node localhost/omniroute:latest --no-warnings /export-connections.mjs
     | complete
   )
   if $exported.exit_code != 0 {
@@ -196,7 +201,7 @@ def backup-connections [] {
     return
   }
 
-  let ref = (open fnox.omniroute.toml | get profiles.omniroute.secrets.OMNIROUTE_CONNECTIONS.value | split row '/')
+  let ref = (open runtime/fnox.omniroute.toml | get profiles.omniroute.secrets.OMNIROUTE_CONNECTIONS.value | split row '/')
   let uri = $"pass://($ref | get 0)/($ref | get 1)/($ref | get 2)"
   let stored = (pass-cli item view $uri | str trim)
   let saved = (if ($stored | is-empty) { {} } else { $stored | from json })

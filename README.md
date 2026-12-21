@@ -120,9 +120,40 @@ the separate GHCR job checks the saved image ID, pushes it without rebuilding an
   image passes equivalent checks, switch to its verified digest and remove the temporary source
   build, patches and corresponding Renovate exceptions. Keep CLI verification until replaced.
 
+### Runtime catalog
+
+Edit [runtime/catalog.toml](runtime/catalog.toml) for providers, models, capability overrides
+and explicit combos. Use credential names only; keep references in `runtime/fnox.omniroute.toml`.
+Both files are mounted read-only. Catalog-only and provider credential-reference changes
+run disconnected validation without triggering an image build or release. The next
+image build packages the catalog as its standalone default, not the credential references.
+
+After adopting a catalog-aware image, apply changes without rebuilding or running setup:
+
+```nu
+mise run validate-catalog
+mise run down
+mise run up
+```
+
+There is no hot reload. The entrypoint validates before fnox and passes that snapshot to
+provisioning. Check the logged SHA-256 and provisioning result, not just server health.
+Standalone images use the build-time snapshot at `/opt/catalog.toml`. To override it,
+mount a file read-only and set `OMNIROUTE_CATALOG` to its container path. Missing or
+invalid explicit files fail startup. Revert the file and restart to roll back selections;
+this does not reactivate accounts or undo stored overrides.
+
+Each provider has an `id` and optional connection `name` (default `auto`). Use distinct
+names for multiple keys. Native API-key providers use `PROVIDER_ID_API_KEY` with optional
+numeric suffix, replacing hyphens with underscores. Nonstandard bindings and compatible
+endpoint trust changes require review in `catalog.nu` and a new image. Set `manualModels`
+only for providers requiring manual registration. Discovery does not select new models.
+Use quoted IDs under `[models.<provider>]` with `{}` for native capabilities or set only
+`context`, `output`, `efforts`, `vision` and optional `custom.supportsVision` as needed.
+
 ### Model publication
 
-`VISIBLE_MODELS` feeds OmniRoute’s native visibility allowlist. It is not access control
+`runtime/catalog.toml` feeds OmniRoute’s native visibility allowlist. It is not access control
 or a guarantee of current availability: aliases and specialty rows can still appear.
 Keep lean mode off to preserve genuine agy effort suffixes. The image disables emergency
 fallback and generated thinking tiers. Only the agy ACP backport changes upstream source.
@@ -134,7 +165,7 @@ Proton Pass items for Kilo, Zylo, Septor, NaraRouter,
 Token Harbor and Gonka Broker. Gonka Broker uses a native OpenAI-compatible chat node.
 Provisioning only creates nodes when the corresponding key is supplied. Conflicting node IDs, prefixes
 or endpoints stop provisioning before that key is sent. Declare compatible models once
-under their public prefix in `VISIBLE_MODELS`; provisioning derives the internal IDs too.
+under their public prefix in `runtime/catalog.toml`; provisioning derives the internal IDs too.
 Zylo's nonstandard catalog is not parsed by this release. Its mapped connections use
 manual models instead of discovery. Provisioning only adds missing `custom` rows on
 active connections. NaraRouter uses native discovery; existing custom rows are retained.
@@ -147,4 +178,4 @@ Run `nu --no-config-file scripts/providers.test.nu` for disconnected provisionin
 
 ### Provider allowlist
 
-`provision` only keeps the providers listed in `MAPPING` (`.mise/config.app.toml`): other connections are deactivated. The build extracts No Auth IDs from the upstream registry, so missing CLIs and empty rankings cannot hide them from provisioning. These IDs, catalog providers, saved connections and free rankings are combined before excluding the allowed providers from `blockedProviders`. Set `BLOCK_FREE_PROVIDERS = { default = 'false' }` in `fnox.omniroute.toml` and run `mise run up --force-restart` to turn this off: nothing is deactivated or blocked any more and `blockedProviders` is cleared, so every free provider becomes available. Set it back to `'true'` to enforce the allowlist again.
+`providers` is the sole provider allowlist. Before writes, provisioning refuses unexpected active provider removals. To retire a provider, remove its declarations and explicitly include its ID in the top-level `deactivate` array for that restart. Clear the confirmation after verifying deactivation. Unlisted upstream No Auth providers remain automatically blocked and deactivated. The build extracts No Auth IDs from the upstream registry, so missing CLIs and empty rankings cannot hide them from provisioning. These IDs, catalog providers, saved connections and free rankings are combined before excluding the allowed providers from `blockedProviders`. Set `BLOCK_FREE_PROVIDERS = { default = 'false' }` in `runtime/fnox.omniroute.toml` and run `mise run down` then `mise run up` to turn this off: nothing is deactivated or blocked any more and `blockedProviders` is cleared, so every free provider becomes available. Set it back to `'true'` to enforce the allowlist again.

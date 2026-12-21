@@ -28,7 +28,7 @@ def start [mode: string, app: string, cache: string, stock: string, redis: strin
   let args = [--init --network $"container:($cache)" --name $app --stop-timeout 40 -v $"($av):/app/data" -e REDIS_URL=redis://127.0.0.1:6379 -e OMNIROUTE_RESTORE_CONNECTIONS=false]
   let mode_args = (match $mode {
     'stock' | 'rollback' => [--env-file app.env --entrypoint node $stock dev/run-standalone.mjs]
-    'entrypoint' => [-v $"($work)/cache:/cache:ro" -v $"($env.PWD)/fnox.toml:/app/fnox.toml:ro" acp-check:local]
+    'entrypoint' => [-e OMNIROUTE_CATALOG=/app/catalog.toml -v $"($env.PWD)/catalog.toml:/app/catalog.toml:ro" -v $"($work)/cache:/cache:ro" -v $"($env.PWD)/fnox.toml:/app/fnox.toml:ro" acp-check:local]
     'mock' => [--env-file app.env -v $"($HERE)/tool-check.mjs:/tmp/fake-agy.mjs:ro" -e AGY_PATH=/tmp/fake-agy.mjs --entrypoint node acp-check:local dev/run-standalone.mjs]
     _ => { error make {msg: $"Unknown integration mode: ($mode)"} }
   })
@@ -130,7 +130,22 @@ def main [dir: string, stock: string] {
       secrets: { PROTON_PASS_CREDENTIALS: { default: 'false' } }
       profiles: { omniroute: { secrets: ($credentials | items {|name, value| { $name: { default: $value } }} | into record) } }
     } | to toml | save --raw fnox.toml
-    ^chmod 0444 fnox.toml
+    # Exercise the mounted override independently of the release-time provider selection.
+    {
+      version: 1, combos: [], deactivate: []
+      providers: [{id: agy} {id: codex} {id: nara} {id: zylo-api}]
+      models: {
+        agy: {'gemini-4-hydrogen-low': {}}
+        codex: {'gpt-6.2-sol': {output: 128000}}
+        nara: {'glm-5.3-flash-free': {context: 256000}}
+        zylo-api: {'glm-5.3-flash': {context: 1048576}, 'kimi-k3.1-pro': {context: 1048576}}
+      }
+    } | to toml | save --raw catalog.toml
+    ^chmod 0444 fnox.toml catalog.toml
+    let packaged = (^docker run --rm ...$COMMON --network none --entrypoint sha256sum acp-check:local /opt/catalog.toml | split row ' ' | first)
+    if $packaged != (open --raw ($HERE | path join ../runtime/catalog.toml) | hash sha256) {
+      error make {msg: 'Packaged catalog does not match the release snapshot'}
+    }
 
     for i in 1..2 {
       let volume = (^docker volume create | str trim)

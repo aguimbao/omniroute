@@ -1,7 +1,10 @@
 #!/usr/bin/env nu
 
+use catalog.nu [load-catalog]
+
 def --wrapped main [...cmd] {
   ^/usr/local/bin/setup-agy verify
+  let catalog = (load-catalog ($env.OMNIROUTE_CATALOG? | default /opt/catalog.toml))
   let creds = (fnox get PROTON_PASS_CREDENTIALS | complete)
   if $creds.exit_code == 0 and ($creds.stdout | str trim) == "true" {
     $env.PROTON_PASS_KEY_PROVIDER = "fs"
@@ -27,7 +30,7 @@ def --wrapped main [...cmd] {
     }
   }
 
-  ^sh -c 'mise run provision &'
+  with-env {PROVISION_CATALOG: ($catalog | to json -r)} { ^sh -c 'mise run provision &' }
 
   hide-env --ignore-errors OMNIROUTE_CONNECTIONS
   exec ...$cmd

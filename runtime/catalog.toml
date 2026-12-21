@@ -1,0 +1,92 @@
+version = 1
+combos = []
+deactivate = []
+
+providers = [
+  { id = 'agy' },
+  { id = 'codex', oauth = 'codex' },
+  { id = 'anthropic', env = 'ANTHROPIC_API_KEY_1' },
+  { id = 'anthropic', env = 'ANTHROPIC_API_KEY_2', name = 'auto-2' },
+  { id = 'openrouter', env = 'OPENROUTER_API_KEY' },
+  { id = 'opencode-zen', env = 'OPENCODE_ZEN_API_KEY' },
+  { id = 'nvidia', env = 'NVIDIA_NIM_API_KEY' },
+  { id = 'tokenrouter', env = 'TOKENROUTER_API_KEY', settings = { consoleApiKey = 'TOKENROUTER_MANAGEMENT_KEY' } },
+  { id = 'orcarouter', env = 'ORCAROUTER_API_KEY' },
+  { id = 'kilo-gateway', env = 'KILO_API_KEY' },
+  { id = 'nara', env = 'NARAROUTER_API_KEY' },
+  { id = 'tokenharbor', env = 'TOKENHARBOR_API_KEY' },
+  { id = 'openai-compatible-chat-gonka-broker', env = 'GONKA_BROKER_API_KEY', prefix = 'gonka-broker', baseUrl = 'https://proxy.gonkabroker.com/v1' },
+  { id = 'zylo-api', env = 'ZYLO_API_KEY', manualModels = true },
+  { id = 'septor', env = 'SEPTOR_API_KEY' },
+  { id = 'deepseek', env = 'DEEPSEEK_API_KEY' },
+]
+
+# Only override fields that differ from native metadata.
+[models.agy]
+'gemini-4-hydrogen-low' = {}
+'gemini-4-hydrogen-medium' = {}
+'gemini-4-hydrogen-high' = {}
+'gemini-4-hydrogen-xhigh' = {}
+'gemini-helium-low' = {}
+'gemini-helium-medium' = {}
+'gemini-helium-high' = {}
+'gemini-helium-xhigh' = {}
+
+[models.nvidia]
+'moonshotai/kimi-k3.1-pro' = { output = 65536, efforts = ['low', 'medium', 'high', 'max'] }
+'minimaxai/minimax-m3.1-flash' = { context = 262144, output = 262144 }
+'z-ai/glm-5.3-flash' = { context = 1000000, output = 131072, efforts = ['low', 'high', 'max'] }
+
+[models.opencode-zen]
+'deepseek-v4.1-flash-free' = { context = 200000, output = 32000, efforts = ['low', 'high', 'max'] }
+'muse-ember-1.1-free' = { context = 1048576, output = 270000 }
+'hy4-flash-free' = { context = 1048576, output = 65536 }
+'mimo-v2.6-flash-free' = {}
+
+[models.tokenharbor]
+'deepseek-v4.1-flash:free' = {}
+'mimo-v2.6-flash:free' = {}
+
+[models.kilo-gateway]
+'prime-intellect/intellect-4:free' = {}
+
+[models.gonka-broker]
+'zai-org/GLM-5.3-Flash' = { efforts = ['low', 'high', 'max'], vision = false }
+
+[models.zylo-api]
+'kimi-k3.1-pro' = { context = 1048576, custom = { supportsVision = true } }
+'glm-5.3-flash' = { context = 1048576, custom = { supportsVision = true } }
+
+[models.nara]
+'glm-5.3-flash-free' = { context = 256000 }
+
+[models.septor]
+'deepseek-v4.1-flash-free' = {}
+'glm-5.3-flash-free' = {}
+'mimo-v2.6-flash-free' = {}
+
+[models.openrouter]
+'z-ai/glm-5.3:free' = {}
+'prime-intellect/intellect-4:free' = {}
+
+[models.tokenrouter]
+'deepseek/deepseek-v4.1-flash-1214-free' = {}
+
+[models.orcarouter]
+'deepseek/deepseek-v4.1-flash-1214-free' = { context = 1048576, output = 384000, efforts = ['low', 'high', 'max'] }
+'z-ai/glm-5.3-flash-free' = { context = 1000000, output = 128000, efforts = ['low', 'high', 'max'] }
+
+[models.codex]
+'gpt-6.3-astra' = {}
+'gpt-6.2-sol' = { output = 128000, efforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }
+'gpt-6.1-terra' = { output = 128000, efforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }
+'gpt-6-luna' = {}
+
+[models.deepseek]
+'deepseek-flash' = {}
+
+[models.anthropic]
+'claude-fable-5-2' = { efforts = ['low', 'medium', 'high', 'xhigh', 'max'] }
+'claude-opus-5-6' = {}
+'claude-sonnet-5-6' = {}
+'claude-haiku-5-5' = {}

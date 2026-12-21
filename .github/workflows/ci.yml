@@ -47,7 +47,8 @@ jobs:
               - 'entrypoint.nu'
               - '.miserc.toml'
               - '.mise/**'
-              - 'fnox*.toml'
+              - 'catalog.nu'
+              - 'fnox.toml'
               - 'pitchfork.toml'
               - '.github/workflows/ci.yml'
 
@@ -60,6 +61,9 @@ jobs:
 
       - name: Setup tools
         run: mise install
+
+      - name: Validate runtime catalog and disconnected provisioning
+        run: mise exec -- nu --no-config-file scripts/providers.test.nu
 
       - name: Check code
         env:
