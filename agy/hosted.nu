@@ -31,10 +31,10 @@ def main [] {
     AGY_BUILD_DIR=$work ^nu --no-config-file ($HERE | path join build.nu) docker acp-check:local
     let cache = ($work | path join cache)
     mkdir $cache
-    let uid = (^id -u | str trim)
-    let gid = (^id -g | str trim)
-    ^docker run --rm --user $"($uid):($gid)" --cap-drop ALL --security-opt no-new-privileges -v $"($cache):/cache" --entrypoint /usr/local/bin/setup-agy acp-check:local setup
     let bin = ($cache | path join $"agy-($binary)")
+    # Keep mise and setup under the image UID; the runner owns the exported file.
+    ^docker run --rm --user 1000:1000 --tmpfs /cache:uid=1000,gid=1000,mode=0700,exec,size=1g --cap-drop ALL --security-opt no-new-privileges --entrypoint nu acp-check:local --no-config-file -c '^/usr/local/bin/setup-agy setup; ^cat $env.AGY_PATH' out> $bin
+    if (open --raw $bin | hash sha256) != $binary { error make {msg: 'Invalid exported agy executable'} }
     ^chmod 0555 $bin
     open --raw ($HERE | path join hosted-check.mjs)
       | ^timeout 30s docker run --rm -i --network none --read-only --tmpfs /tmp:uid=1000,gid=1000,mode=0700 --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -v $"($cache):/cache:ro" --entrypoint node acp-check:local --input-type=module - $binary $version
