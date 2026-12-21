@@ -8,7 +8,10 @@
     ":semanticPrefixChore",
     ":semanticCommitScope(deps)"
   ],
-  "dependencyDashboard": { "enabled": true, "autoclose": true },
+  "dependencyDashboard": {
+    "enabled": true,
+    "autoclose": true
+  },
   "prHourlyLimit": 0,
   "prConcurrentLimit": 0,
   "labels": ["dependencies"],
@@ -66,6 +69,20 @@
     {
       "groupName": "github actions",
       "matchManagers": ["github-actions"]
+    },
+    {
+      "description": "Review patched runtime, CLI checksums, qualification and activation pins",
+      "matchFileNames": [
+        "agy/**",
+        "Containerfile",
+        ".github/workflows/ci.yml",
+        ".mise/config.orchestration.toml"
+      ],
+      "automerge": false
+    },
+    {
+      "matchPackageNames": ["localhost/omniroute-acp-base"],
+      "enabled": false
     }
   ],
   "customDatasources": {
@@ -89,12 +106,13 @@
       "description": "Wolfi apk package updater",
       "managerFilePatterns": [
         "/(^|/)(?:\\.?devcontainer/)?(?:Dockerfile|Containerfile).*$/",
-        "/(^|/)Containerfile.*$/"
+        "/(^|/)Containerfile.*$/",
+        "/^agy/(?:prepare|oci-check)\\.nu$/"
       ],
       "matchStringsStrategy": "recursive",
       "matchStrings": [
         "apk\\s+add[^\\n\\\\]*(?:\\\\[^\\S\\n]*\\n[^\\n\\\\]*)*",
-        "(?<depName>[a-zA-Z0-9][a-zA-Z0-9._+-]*)=(?<currentValue>[0-9][^\\s\\\\]+)"
+        "(?<depName>[a-zA-Z0-9][a-zA-Z0-9._+-]*)=(?<currentValue>[0-9][^\\s\\\\'\"]+)"
       ],
       "datasourceTemplate": "custom.apk-wolfi",
       "versioningTemplate": "loose"
@@ -144,6 +162,40 @@
       ],
       "matchStrings": ["ENV\\s+MISE_VERSION=(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"],
       "depNameTemplate": "jdx/mise",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v?(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Pinned upstream Node builder",
+      "managerFilePatterns": ["/^agy/prepare\\.nu$/"],
+      "matchStrings": [
+        "const base = 'node:(?<currentValue>[^']+)'\\nconst builder = '(?<currentDigest>sha256:[a-f0-9]{64})'"
+      ],
+      "depNameTemplate": "docker.io/library/node",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Official CLI; verify both hashes before merging",
+      "managerFilePatterns": ["/^agy/launch\\.nu$/"],
+      "matchStrings": ["const version = '(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)'"],
+      "depNameTemplate": "google-antigravity/antigravity-cli",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
+      "matchStrings": ["version: '(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)'"],
+      "depNameTemplate": "jdx/mise",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
+      "matchStrings": ["'aqua:nushell/nushell' = '(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)'"],
+      "depNameTemplate": "nushell/nushell",
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v?(?<version>.+)$"
     }

@@ -43,8 +43,8 @@ local linters = new Mapping<String, Step> {
         fix = "sh -c 'if [ -n \"${GH_TOKEN:-${GITHUB_TOKEN:-}}\" ]; then exec zizmor --no-progress --fix \"$@\"; elif command -v fnox >/dev/null 2>&1; then exec fnox exec -P github -- zizmor --no-progress --fix \"$@\"; else exec zizmor --no-progress --fix \"$@\"; fi' -- {{files}}"
     }
     ["nu-check"] {
-        glob = "*.nu"
-        check = "nu --commands 'open {{files}} | nu-check'"
+        glob = List("*.nu", "**/*.nu")
+        check = "nu --no-config-file -c 'for file in [{{files}}] { nu-check --debug $file | ignore }'"
     }
     ["mise-lock"] {
         glob = List(".miserc.toml", ".mise/**/*.toml", ".mise/**/*.lock")

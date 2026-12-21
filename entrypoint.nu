@@ -1,6 +1,7 @@
 #!/usr/bin/env nu
 
 def --wrapped main [...cmd] {
+  ^/usr/local/bin/setup-agy verify
   let creds = (fnox get PROTON_PASS_CREDENTIALS | complete)
   if $creds.exit_code == 0 and ($creds.stdout | str trim) == "true" {
     $env.PROTON_PASS_KEY_PROVIDER = "fs"
@@ -10,7 +11,6 @@ def --wrapped main [...cmd] {
   let exported = (fnox export --all --format json | complete)
   if $exported.exit_code != 0 {
     print -e "FATAL: fnox export failed"
-    print -e $exported.stderr
     exit 1
   }
   $exported.stdout | from json | get -o secrets | default {} | load-env
@@ -29,5 +29,6 @@ def --wrapped main [...cmd] {
 
   ^sh -c 'mise run provision &'
 
+  hide-env --ignore-errors OMNIROUTE_CONNECTIONS
   exec ...$cmd
 }

@@ -1,0 +1,799 @@
+diff --git a/open-sse/executors/agyCliExecutor.ts b/open-sse/executors/agyCliExecutor.ts
+index 1983164..0bed937 100644
+--- a/open-sse/executors/agyCliExecutor.ts
++++ b/open-sse/executors/agyCliExecutor.ts
+@@ -261,14 +261,12 @@ export type AgyCliRequest = {
+ };
+
+ /** A stable conversation id so successive requests of one chat share a session. */
+-export function conversationKey(credentials: ProviderCredentials, body: unknown): string {
++export function conversationKey(_credentials: ProviderCredentials, body: unknown): string {
+   const envelope = isRecord(body) ? body : {};
+   const request = isRecord(envelope.request) ? envelope.request : envelope;
+   if (typeof request.sessionId === "string" && request.sessionId) return request.sessionId;
+   if (typeof envelope.sessionId === "string" && envelope.sessionId) return envelope.sessionId;
+-  // Without one the connection is its own conversation: agy keeps one session
+-  // per process, and a fresh process per request would lose every turn.
+-  return `connection:${credentials.connectionId || "default"}`;
++  return globalThis.crypto.randomUUID();
+ }
+
+ /**
+diff --git a/open-sse/handlers/chatCore.ts b/open-sse/handlers/chatCore.ts
+index 19e3ac8..2d9ebd2 100644
+--- a/open-sse/handlers/chatCore.ts
++++ b/open-sse/handlers/chatCore.ts
+@@ -4,6 +4,7 @@ import type {
+ } from "../utils/providerHttpAttempts.ts";
+ import { finalizeTranslatedRequest } from "./chatCore/translatedRequestFinalize.ts";
+ import { isPassiveCodex, adoptPassiveCodex } from "../services/tokenRefresh/passiveCodex.ts";
++import { resolveAgyTransport } from "../services/agyTransport.ts";
+ import { isAntigravityRequestRefusal } from "../services/antigravity429Guard.ts";
+ import { enforceResponsesToolHistory } from "../translator/helpers/responsesToolHistory.ts";
+ import {
+@@ -1084,7 +1085,12 @@ async function handleChatCoreInner({
+   // One upstream Antigravity session per conversation (prompt-cache scope); the
+   // non-streaming server-tool follow-up leg must reuse it, or it falls back to the
+   // account-wide session and evicts parallel conversations' caches.
+-  const antigravitySessionKey = conversationId || sessionAffinityKey || null;
++  const agyAcp = (provider === "antigravity" || provider === "agy") && resolveAgyTransport(credentials) === "acp";
++  const openCodeSession = agyAcp
++    ? getHeaderValueCaseInsensitive(clientRawRequest?.headers, "x-opencode-session-id") : null;
++  const antigravitySessionKey = openCodeSession
++    ? JSON.stringify(["opencode", apiKeyInfo?.id ?? null, openCodeSession])
++    : conversationId || sessionAffinityKey || (agyAcp ? traceId : null);
+   const reasoningCacheScope = buildReasoningCacheScope(
+     apiKeyInfo?.id,
+     reasoningReplaySessionKey ? String(reasoningReplaySessionKey) : null
+diff --git a/open-sse/services/agyCliAcp.ts b/open-sse/services/agyCliAcp.ts
+index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e86301afe6f02 100644
+--- a/open-sse/services/agyCliAcp.ts
++++ b/open-sse/services/agyCliAcp.ts
+@@ -25,11 +25,7 @@
+  *     `inheritMcp: false`, written into a throwaway workspace, so agy cannot
+  *     reach the operator's global MCP servers, skills or plugins through it.
+  *   - The client's system prompt is not sent as session instructions by default.
+- *     Antigravity answers a bare 429 "Resource has been exhausted" to a system
+- *     prompt it turns away, whatever quota is left, and the set of lines it
+- *     refuses keeps growing. It goes into the first user turn as
+- *     `<external_system_instructions>` instead, which is what upstream does;
+- *     `AGY_BRIDGE_SYSTEM_APPEND=1` restores the ACP field.
++ *     AGY_BRIDGE_SYSTEM_APPEND=1 selects native append when supported.
+  *
+  * Ported from magpie-community/plugins packages/agy-cli index.mjs (Proc + the
+  * ACP half), keeping this repository's error and lifecycle conventions. The
+@@ -46,7 +42,6 @@ import path from "node:path";
+
+ import { AcpConnection, type JsonRecord } from "./agyAcpConnection.ts";
+ import { AgentTextFilter } from "./agyAgentText.ts";
+-import { outgoing } from "./antigravityPromptCloak.ts";
+ import {
+   ACP_PROTOCOL_VERSION,
+   AGENT_NAME,
+@@ -73,7 +68,6 @@ import {
+   systemAppend,
+   transcriptTokens,
+   turnFailure,
+-  userTurnParts,
+   type PromptPart,
+ } from "./agyCliProtocol.ts";
+ import {
+@@ -266,6 +260,7 @@ export class AgyAcpProcess implements BridgePeer {
+   private accountTier: AgyAccountTier | null = null;
+   private supportsImages = false;
+   private instructionsInSession = false;
++  private sessionInstructions = "";
+   private systemAppendSupported = false;
+   private resumeSupported = false;
+   private hasSentFirstTurn = false;
+@@ -315,6 +310,10 @@ export class AgyAcpProcess implements BridgePeer {
+     this.catalog = new BridgeToolCatalog(options.tools, fitBridgeTools);
+   }
+
++  get isBusy(): boolean {
++    return this.reserved;
++  }
++
+   get isDisposed(): boolean {
+     return this.disposed;
+   }
+@@ -359,6 +358,10 @@ export class AgyAcpProcess implements BridgePeer {
+    * client gets.
+    */
+   acceptMcpCall(message: { name: string; arguments: unknown }, socket: net.Socket): void {
++    if (!this.catalog.current().some((tool) => tool.name === bareToolName(message.name))) {
++      this.reply(socket, { error: { code: -32602, message: "Tool not declared" } });
++      return;
++    }
+     const handler = this.toolHandler;
+     const turn = this.turn;
+     if (!handler) {
+@@ -448,11 +451,12 @@ export class AgyAcpProcess implements BridgePeer {
+    * `null`, which its overloads reject.
+    */
+   private spawnChild(port: number, binDir: string, workspace: string): ChildProcess {
+-    const args = ["acp", "--agent", AGENT_NAME, "--ide-mcp-port", String(port)];
+-    if (this.options.workDir) args.push("--add-dir", this.options.workDir);
+-    const spawnSpec = agySpawnSpec(this.options.agyPath, args, process.platform, process.env);
++    const args = ["acp", "--disable-telemetry", "--include-default-customizations=false", "--agent", AGENT_NAME, "--ide-mcp-port", String(port)];
++    this.options.workDir = workspace;
++    const spawnSpec = agySpawnSpec(this.options.agyPath, args, process.platform, process.env, workspace);
+     const env = childEnv(process.env, {
+-      PATH: `${binDir}${path.delimiter}${process.env.PATH || ""}`,
++      PATH: binDir,
++      TMPDIR: workspace,
+       AGY_BRIDGE_CONTROL_PORT: String(port),
+       AGY_BRIDGE_TOKEN: this.token,
+     });
+@@ -604,10 +608,11 @@ export class AgyAcpProcess implements BridgePeer {
+   private async ensureSession(instructions: string): Promise<void> {
+     if (this.sessionId) return;
+
++    this.sessionInstructions = instructions;
+     this.instructionsInSession =
+       this.systemAppendSupported && systemAppend() && instructions.length > 0;
+     const meta: JsonRecord = this.instructionsInSession
+-      ? { _meta: { antigravity: { systemPrompt: { append: outgoing(instructions) } } } }
++      ? { _meta: { antigravity: { systemPrompt: { append: instructions } } } }
+       : {};
+
+     const session = await this.request(
+@@ -802,19 +807,22 @@ export class AgyAcpProcess implements BridgePeer {
+         true
+       );
+
+-    // A caller can abort while the process is still starting, which is the
+-    // common case on a cold pool: the turn must not run at all then.
+-    if (input.signal?.aborted) return this.cancelledBeforeStart([]);
+-
+-    // Reserved before the first await: the guard above only sees `turn`, which
+-    // exists once setup is done, and two requests must not both get past it.
+     this.reserved = true;
++    if (this.idleTimer) clearTimeout(this.idleTimer);
+     try {
++      if (input.signal?.aborted) return this.cancelledBeforeStart([]);
++      try {
++        await this.start();
++      } catch (error) {
++        this.dispose("agy bridge: start failed");
++        throw error;
++      }
++      if (input.signal?.aborted) return this.cancelledBeforeStart([]);
+       const instructions = (input.instructions || "").trim();
+       this.assertImagesSupported(input);
+       const preCompacted = await this.openSession(input, instructions);
+       if (input.model) await this.selectModel(input.model);
+-      if (input.tools && this.catalog.toolsGrew(input.tools)) {
++      if (input.tools) {
+         await this.catalog.updateTools(input.tools);
+       }
+       // The abort listener is bound with the turn, so an abort that landed
+@@ -825,11 +833,11 @@ export class AgyAcpProcess implements BridgePeer {
+       return await this.runTurn(input, {
+         turn: this.startTurn(input),
+         parts: this.turnParts(input, instructions),
+-        instructions,
+         preCompacted,
+       });
+     } finally {
+       this.reserved = false;
++      if (!this.disposed) this.touch();
+     }
+   }
+
+@@ -839,7 +847,6 @@ export class AgyAcpProcess implements BridgePeer {
+     ctx: {
+       turn: TurnState;
+       parts: PromptPart[];
+-      instructions: string;
+       preCompacted: boolean;
+     }
+   ): Promise<AgyTurnResult> {
+@@ -865,14 +872,13 @@ export class AgyAcpProcess implements BridgePeer {
+       input.signal?.removeEventListener("abort", abort);
+       this.turn = null;
+       this.toolHandler = null;
+-      this.touch();
+     }
+   }
+
+   /** Account for a completed turn and turn it into the caller's result. */
+   private finishTurn(
+     input: AgyPromptInput,
+-    ctx: { turn: TurnState; parts: PromptPart[]; instructions: string; preCompacted: boolean },
++    ctx: { turn: TurnState; parts: PromptPart[]; preCompacted: boolean },
+     result: JsonRecord | null
+   ): AgyTurnResult {
+     const { turn, preCompacted } = ctx;
+@@ -896,7 +902,7 @@ export class AgyAcpProcess implements BridgePeer {
+     // narration that goes with the call.
+     if (turn.handoffRequested) return this.turnResult(turn, text, "tool_use", preCompacted);
+     if (ended.failed) {
+-      throw turnFailure(ended.detail || "", ended.core || "", ctx.instructions);
++      throw turnFailure(ended.detail || "", ended.core || "");
+     }
+     if (turn.cancelRequested) return this.turnResult(turn, "", "cancelled", preCompacted);
+     return this.turnResult(turn, text, stopReason, preCompacted);
+@@ -977,19 +983,11 @@ export class AgyAcpProcess implements BridgePeer {
+       handoffRequested: false,
+     };
+     this.turn = turn;
+-    this.touch();
+     return turn;
+   }
+
+-  /**
+-   * What to send agy this turn.
+-   *
+-   * The client's system prompt rides the first user turn unless the session was
+-   * asked to carry it, which is what keeps Antigravity from turning the request
+-   * away.
+-   */
+   private turnParts(input: AgyPromptInput, instructions: string): PromptPart[] {
+-    const parts = userTurnParts(this.renderParts(input));
++    const parts = this.renderParts(input);
+     if (this.instructionsInSession || !instructions || this.hasSentFirstTurn) return parts;
+     return firstTurnParts(parts, instructions);
+   }
+@@ -1036,9 +1034,9 @@ export class AgyAcpProcess implements BridgePeer {
+    * A session that has been sent nothing continues anything: it is about to be
+    * opened with whatever the first request carries.
+    */
+-  holdsHistory(messages: AgyMessage[]): boolean {
++  holdsHistory(messages: AgyMessage[], instructions = ""): boolean {
+     if (!this.hasSentFirstTurn) return true;
+-    return hasPrefix(messages, this.sentMessages);
++    return this.sessionInstructions === instructions.trim() && hasPrefix(messages, this.sentMessages);
+   }
+
+   /**
+@@ -1132,7 +1130,6 @@ export class AgyAcpProcess implements BridgePeer {
+
+   /** Restart the idle timer; the pool drops a process nobody is using. */
+   private touch(): void {
+-    if (this.idleTimer) clearTimeout(this.idleTimer);
+     const idleMs = configured("AGY_BRIDGE_IDLE_MS", DEFAULT_IDLE_MS);
+     this.idleTimer = setTimeout(() => this.dispose("agy bridge: idle"), idleMs);
+     this.idleTimer.unref?.();
+@@ -1238,20 +1235,7 @@ export async function runAgyPrompt(request: AgyPromptRequest): Promise<AgyTurnRe
+     model: request.model,
+   });
+
+-  let instance = reuseInstance(key, request);
+-  if (!instance) {
+-    instance = createInstance(key, request, agyPath);
+-    evictUnderPressure(key);
+-  }
+-
+-  try {
+-    await instance.start();
+-  } catch (error) {
+-    instance.dispose("agy bridge: start failed");
+-    processes.delete(key);
+-    throw error;
+-  }
+-
++  const instance = reuseInstance(key, request) ?? createInstance(key, request, agyPath);
+   return instance.prompt(request);
+ }
+
+@@ -1278,8 +1262,10 @@ function requiredAgyPath(request: AgyPromptRequest): string {
+ function reuseInstance(key: string, request: AgyPromptRequest): AgyAcpProcess | undefined {
+   const instance = processes.get(key);
+   if (!instance) return undefined;
++  // Let prompt reject an overlap before a divergent history can retire a busy session.
++  if (instance.isBusy) return instance;
+   if (instance.isDisposed || instance.isDead) return undefined;
+-  if (request.messages?.length && !instance.holdsHistory(request.messages)) {
++  if (request.messages?.length && !instance.holdsHistory(request.messages, request.instructions)) {
+     instance.dispose("agy bridge: conversation diverged");
+     processes.delete(key);
+     return undefined;
+@@ -1290,6 +1276,7 @@ function reuseInstance(key: string, request: AgyPromptRequest): AgyAcpProcess |
+ /** Pool a fresh process for `key`, replacing a dead entry in place. */
+ function createInstance(key: string, request: AgyPromptRequest, agyPath: string): AgyAcpProcess {
+   processes.get(key)?.dispose("agy bridge: replaced");
++  evictUnderPressure();
+   const instance = new AgyAcpProcess(
+     key,
+     {
+@@ -1308,12 +1295,11 @@ function createInstance(key: string, request: AgyPromptRequest, agyPath: string)
+ }
+
+ /** Bound the pool: the oldest idle process goes rather than growing without limit. */
+-function evictUnderPressure(key: string): void {
+-  if (processes.size <= configured("AGY_BRIDGE_MAX_PROCS", DEFAULT_MAX_PROCS)) return;
+-  const oldest = [...processes.entries()].find(([candidate]) => candidate !== key);
+-  if (!oldest) return;
+-  oldest[1].dispose("agy bridge: pool pressure");
+-  processes.delete(oldest[0]);
++function evictUnderPressure(): void {
++  if (processes.size < configured("AGY_BRIDGE_MAX_PROCS", DEFAULT_MAX_PROCS)) return;
++  const idle = [...processes.values()].find((instance) => !instance.isBusy);
++  if (!idle) throw new AgyTurnError("agy bridge: all process slots are busy", 503, true);
++  idle.dispose("agy bridge: pool pressure");
+ }
+
+ /** Stop every pooled process; a test and shutdown helper. */
+diff --git a/open-sse/services/agyCliPlatform.ts b/open-sse/services/agyCliPlatform.ts
+index c175339..a8eadce 100644
+--- a/open-sse/services/agyCliPlatform.ts
++++ b/open-sse/services/agyCliPlatform.ts
+@@ -252,9 +252,11 @@ export function findAgyBinary(
+   home: string = os.homedir(),
+   platform: NodeJS.Platform = process.platform
+ ): string | null {
+-  for (const candidate of agyCandidates(env, home, platform)) {
++  const candidates = platform === "linux" ? [env.AGY_PATH] : agyCandidates(env, home, platform);
++  for (const candidate of candidates) {
+     try {
+-      const stat = fs.statSync(candidate);
++      if (!candidate || !path.isAbsolute(candidate)) continue;
++      const stat = fs.lstatSync(candidate);
+       if (stat.isFile()) return candidate;
+     } catch {
+       /* not there; keep looking */
+@@ -288,7 +290,7 @@ function cmdArgument(value: unknown, doubleEscape: boolean): string {
+ export type SpawnSpec = {
+   file: string;
+   args: string[];
+-  options: { windowsVerbatimArguments?: boolean; windowsHide?: boolean };
++  options: { cwd?: string; windowsVerbatimArguments?: boolean; windowsHide?: boolean };
+ };
+
+ /**
+@@ -300,8 +302,16 @@ export function agySpawnSpec(
+   file: string,
+   args: string[],
+   platform: NodeJS.Platform = process.platform,
+-  env: NodeJS.ProcessEnv = process.env
++  env: NodeJS.ProcessEnv = process.env,
++  workspace?: string
+ ): SpawnSpec {
++  if (platform === "linux") {
++    if (!file || file !== process.env.AGY_PATH || !path.isAbsolute(file)) throw Error("Missing pinned agy");
++    const home = currentHome() ?? path.join(accountsDir(), "default");
++    fs.mkdirSync(home, { recursive: true, mode: 0o700 });
++    if (fs.realpathSync(home) !== home) throw Error("Unexpected agy home");
++    return { file, args, options: { cwd: workspace ?? home } };
++  }
+   if (platform !== "win32" || !/\.(?:cmd|bat)$/i.test(file)) return { file, args, options: {} };
+   if (/[\0\r\n]/.test(file)) {
+     throw new Error("a Windows command path contains a line break or NUL");
+@@ -339,6 +349,10 @@ export function childEnv(
+   extra: EnvRecord = {},
+   platform: NodeJS.Platform = process.platform
+ ): EnvRecord {
++  if (platform === "linux") {
++    const home = currentHome() ?? path.join(accountsDir(), "default");
++    return { ...accountEnv(home, platform), PATH: "/usr/bin:/bin", TMPDIR: home, ...extra, [AUTO_UPDATE_VAR]: "true" };
++  }
+   const env: EnvRecord = {};
+   const names = new Map<string, string>();
+   const home = currentHome();
+diff --git a/open-sse/services/agyCliProtocol.ts b/open-sse/services/agyCliProtocol.ts
+index 2d85867dae80287772066289cf6a2c5df4b1be7f..d72f6ec2d558bb6ab8b54ba8cd033dbd943fbfef 100644
+--- a/open-sse/services/agyCliProtocol.ts
++++ b/open-sse/services/agyCliProtocol.ts
+@@ -15,16 +15,14 @@
+  * ACP half), keeping this repository's error and lifecycle conventions.
+  */
+ import fs from "node:fs";
+-import { fileURLToPath } from "node:url";
+ import os from "node:os";
+ import path from "node:path";
+
+ import { CREDITS_CORE } from "./agyAgentText.ts";
+ import { IDE_TOOL_PREFIX, type BridgeTool } from "./agyMcpBridge.ts";
+ import { findAgyBinary, windowsMcpShim } from "./agyCliPlatform.ts";
+-import { fitTools } from "../vendor/agy-cli/toolSchema.ts";
++import { prepareAgyTools } from "../vendor/agy-cli/toolSchema.ts";
+ import { estimateTokens } from "./contextManager.ts";
+-import { cloakUser, hint, outgoing, turnsAway } from "./antigravityPromptCloak.ts";
+ import type { JsonRecord } from "./agyAcpConnection.ts";
+
+ /** The oldest agy this transport was checked against. */
+@@ -120,18 +118,6 @@ export function systemAppend(): boolean {
+ export type PromptPart =
+   { type: "text"; text: string } | { type: "image"; mimeType: string; data: string };
+
+-/**
+- * Apply the clarification pass to every text part of a user turn.
+- *
+- * `cloakUser` is the same reworder the HTTP executor runs, so the ACP path and
+- * the HTTP path cannot drift on what a client is allowed to say.
+- */
+-export function userTurnParts(parts: PromptPart[]): PromptPart[] {
+-  return parts.map((part) =>
+-    part.type === "text" ? { ...part, text: cloakUser(part.text) } : part
+-  );
+-}
+-
+ /**
+  * Append `second` to `first`, keeping an empty side unchanged.
+  */
+@@ -148,15 +134,11 @@ export function promptHasImage(parts: PromptPart[]): boolean {
+
+ /**
+  * The first user turn, with the client's system prompt in front of it.
+- *
+- * The wrapper is upstream's, so the model still reads the text as instructions;
+- * what Antigravity's check no longer sees is a system instruction carrying a
+- * client's identity lines.
+  */
+ export function firstTurnParts(parts: PromptPart[], instructions: string): PromptPart[] {
+   const text = instructions.trim();
+   if (!text) return parts;
+-  const prefix = `<external_system_instructions>\n${outgoing(text)}\n</external_system_instructions>`;
++  const prefix = `<external_system_instructions>\n${text}\n</external_system_instructions>`;
+   return [{ type: "text", text: prefix }, ...parts];
+ }
+
+@@ -167,7 +149,7 @@ export function bareToolName(name: string): string {
+
+ /** The tools agy receives over the bridge, fitted into its own token budget. */
+ export function fitBridgeTools(tools: BridgeTool[]): BridgeTool[] {
+-  return fitTools(tools);
++  return prepareAgyTools(tools);
+ }
+
+ // ── The agent definition agy runs as ────────────────────────────────────────
+@@ -299,13 +281,8 @@ export class AgyTurnError extends Error {
+
+ /**
+  * Turn agy's own words into the error the caller sees.
+- *
+- * The 429 branch is the one that matters operationally: Antigravity answers the
+- * same bare 429 to a system prompt it turns away, so when the system prompt is
+- * one it refuses, waiting will not help and the caller should not be told it is
+- * a quota problem.
+  */
+-export function turnFailure(detail: string, core: string, instructions: string): AgyTurnError {
++export function turnFailure(detail: string, core: string): AgyTurnError {
+   // The banner itself is a detail when agy wrote none before it: the quota
+   // banner names RESOURCE_EXHAUSTED, and that is what decides the status.
+   const words = detail || core.replace(/^⚠ /, "");
+@@ -315,19 +292,9 @@ export function turnFailure(detail: string, core: string, instructions: string):
+       402
+     );
+   }
+-  const refused = /code 429\b/i.test(words) && /resource has been exhausted/i.test(words);
+-  if (refused && turnsAway(instructions)) {
+-    return new AgyTurnError(
+-      `agy: Antigravity answered 429 to this system prompt: ${words} — ${hint(instructions)}`,
+-      400
+-    );
+-  }
+   if (/QUOTA_EXHAUSTED|RESOURCE_EXHAUSTED|MODEL_CAPACITY_EXHAUSTED|code 429\b/i.test(words)) {
+     return new AgyTurnError(
+-      `agy: Antigravity quota or rate limit reached${words ? `: ${words}` : ""}` +
+-        (refused
+-          ? " — Antigravity answers this same bare 429 to a system prompt it turns away whatever quota is left, so if quota remains it is not a quota and waiting will not help"
+-          : ""),
++      `agy: Antigravity quota or rate limit reached${words ? `: ${words}` : ""}`,
+       429
+     );
+   }
+@@ -344,7 +311,7 @@ let shimDirPromise: Promise<string> | null = null;
+
+ /** The stdio MCP server agy is given as `nc`, resolved from this file. */
+ export function mcpServerPath(): string {
+-  return fileURLToPath(new URL("../lib/agy-mcp-server.mjs", import.meta.url));
++  return "/opt/agy-mcp-server.mjs";
+ }
+
+ function shellQuote(value: string): string {
+diff --git a/open-sse/services/usage/agyCli.ts b/open-sse/services/usage/agyCli.ts
+index a7faaf0..8b471cf 100644
+--- a/open-sse/services/usage/agyCli.ts
++++ b/open-sse/services/usage/agyCli.ts
+@@ -342,6 +342,7 @@ export async function readAgyUsage(
+   const env = options.env ?? process.env;
+   const runner = options.run ?? spawnAgyUsage;
+   const version = await agyVersion(binary, { ...options, env });
++  if (!version || compareVersions(version, USAGE_SUBCOMMAND_AGY_VERSION) < 0) throw Error("agy usage subcommand unavailable");
+   const args = agyUsageArgs(version, timeoutMs);
+   const stdout = await runInAccount(options.home, () => runner({ binary, args, timeoutMs, env }));
+   return buildAgyCliUsage(stdout);
+@@ -437,6 +438,7 @@ async function readUsageOnce(
+   const key = backoffKey(binary, home);
+   try {
+     const usage = await readAgyUsage(binary, { ...options, home });
++    if (!usage.quotaGroups.length) throw Error("Missing agy quota groups");
+     backoffs.delete(key);
+     return { ...usage, plan: usage.plan === "Unknown" && plan ? plan : usage.plan };
+   } catch (error) {
+diff --git a/tests/unit/agy-cli-acp.test.ts b/tests/unit/agy-cli-acp.test.ts
+index f1d3c14..3e9a541 100644
+--- a/tests/unit/agy-cli-acp.test.ts
++++ b/tests/unit/agy-cli-acp.test.ts
+@@ -32,7 +32,6 @@ import {
+   selectValues,
+   systemAppend,
+   turnFailure,
+-  userTurnParts,
+ } from "../../open-sse/services/agyCliAcp.ts";
+ import { AGENT_ERROR_CORES, CREDITS_CORE } from "../../open-sse/services/agyAgentText.ts";
+
+@@ -77,31 +76,6 @@ test("systemAppend is off unless the operator turns it on", () => {
+   }
+ });
+
+-test("userTurnParts rewords the Codex identity lines a user turn can carry", () => {
+-  // cloakUser is scoped to the lines Antigravity refuses in a user turn, which
+-  // are the Codex ones; a Claude Code line in a user turn is left alone, and
+-  // that is what the HTTP path does too.
+-  const parts = userTurnParts([
+-    { type: "text", text: "You are Codex, an agent based on GPT-5." },
+-    { type: "text", text: "You are Claude Code, Anthropic's official CLI for Claude." },
+-  ]);
+-  assert.doesNotMatch(
+-    (parts[0] as { text: string }).text,
+-    /an agent based on GPT-5/,
+-    "the Codex line is reworded"
+-  );
+-  assert.match(
+-    (parts[1] as { text: string }).text,
+-    /Claude Code/,
+-    "a line outside the user-turn list is untouched"
+-  );
+-});
+-
+-test("userTurnParts leaves an image part exactly as it was", () => {
+-  const image = { type: "image" as const, mimeType: "image/png", data: "AAAA" };
+-  assert.deepEqual(userTurnParts([image])[0], image, "an image is not text and is not rewritten");
+-});
+-
+ test("mergePromptParts joins with a blank line and keeps an empty side", () => {
+   const a = [{ type: "text" as const, text: "a" }];
+   const b = [{ type: "text" as const, text: "b" }];
+@@ -135,21 +109,13 @@ test("the first turn does not carry a system prompt the caller did not send", ()
+   assert.deepEqual(firstTurnParts(parts, "   \n "), parts);
+ });
+
+-test("the external instructions are reworded, since they go upstream", () => {
+-  // A client's identity line is what Antigravity answers 429 to, so the same
+-  // reworder runs over the wrapper. The rewrite keeps the meaning and drops the
+-  // phrasing Antigravity matches on, which is what the assertion pins.
+-  const listed = "You are Claude Code, Anthropic's official CLI for Claude.";
+-  const reworded = firstTurnParts([{ type: "text", text: "hi" }], listed);
+-  const wrapper = (reworded[0] as { text: string }).text;
+-  assert.match(wrapper, /^<external_system_instructions>/);
+-  assert.doesNotMatch(wrapper, /^You are Claude Code,/m, "the matched phrasing is gone");
+-  assert.match(wrapper, /Claude Code/, "the client is still identifiable to the model");
+-  assert.equal(
+-    (reworded[1] as { text: string }).text,
+-    "hi",
+-    "the wrapper is its own part, so the model still sees the turn apart"
+-  );
++test("external instructions and user text remain literal", () => {
++  const instructions = "You are OpenCode.\nx-anthropic-billing-header: sample";
++  const parts = [{ type: "text" as const, text: "You are Codex, an agent based on GPT-5." }];
++  assert.deepEqual(firstTurnParts(parts, instructions), [
++    { type: "text", text: "<external_system_instructions>\n" + instructions + "\n</external_system_instructions>" },
++    ...parts,
++  ]);
+ });
+
+ test("the agent definition offers no tools and inherits nothing", () => {
+@@ -254,41 +220,23 @@ test("closestEffort picks the nearest advertised level", () => {
+ // ── Turning agy's words into an HTTP status ────────────────────────────────
+
+ test("a low credit balance is a 402, which is not retryable", () => {
+-  const error = turnFailure("Your AI credits balance is too low", CREDITS_CORE, "");
++  const error = turnFailure("Your AI credits balance is too low", CREDITS_CORE);
+   assert.equal(error.status, 402);
+   assert.match(error.message, /credits balance is too low/);
+ });
+
+ test("the quota banner is a 429", () => {
+-  const error = turnFailure("", AGENT_ERROR_CORES[3], "");
++  const error = turnFailure("", AGENT_ERROR_CORES[3]);
+   assert.equal(error.status, 429);
+   assert.match(error.message, /quota or rate limit/);
+ });
+
+-test("a refused system prompt is a 400 and says so, because waiting will not help", () => {
+-  const instructions = "You are Claude Code, Anthropic's official CLI for Claude.";
+-  const error = turnFailure(
+-    "code 429: Resource has been exhausted (e.g. check quota).",
+-    "",
+-    instructions
+-  );
+-  assert.equal(error.status, 400);
+-  assert.match(error.message, /answered 429 to this system prompt/);
+-  assert.ok(error.message.length > 0);
+-});
+-
+-test("the same 429 with a clean system prompt is a 429, since it may be a real quota", () => {
+-  const error = turnFailure(
+-    "code 429: Resource has been exhausted (e.g. check quota).",
+-    "",
+-    "You are a helpful assistant."
+-  );
+-  assert.equal(error.status, 429);
+-  assert.match(error.message, /whatever quota is left/, "it says the ambiguity is known");
++test("a generic resource exhaustion error stays a 429", () => {
++  assert.equal(turnFailure("code 429: Resource has been exhausted", "").status, 429);
+ });
+
+ test("anything else agy stopped on is a 500 with agy's own words", () => {
+-  const error = turnFailure("agent execution terminated", AGENT_ERROR_CORES[0], "");
++  const error = turnFailure("agent execution terminated", AGENT_ERROR_CORES[0]);
+   assert.equal(error.status, 500);
+   assert.match(error.message, /agent execution terminated/);
+ });
+diff --git a/src/lib/tokenHealthCheck.ts b/src/lib/tokenHealthCheck.ts
+index 24302fa759cba58c217780cd685f0f0e88384687..458a5043b6556c31d66380ba8186150114df7f64 100644
+--- a/src/lib/tokenHealthCheck.ts
++++ b/src/lib/tokenHealthCheck.ts
+@@ -25,2 +25,3 @@ import { isTransientRefreshError } from "@omniroute/open-sse/services/tokenRefre
+ import { readStoredVerificationUrl } from "@omniroute/open-sse/services/antigravityVerification.ts";
++import { isAgyAcpConnection } from "@omniroute/open-sse/services/agyTransport.ts";
+ import { pickMaskedDisplayValue } from "@/shared/utils/maskEmail";
+@@ -614,4 +615,5 @@ export async function checkConnection(conn: any) {
+   const latestConnection = (await getCachedProviderConnectionById(conn.id)) || conn;
+   conn = latestConnection;
++  if (isAgyAcpConnection(conn)) return;
+
+   // Per-provider opt-out of proactive refresh (e.g. Codex/OpenAI cascade
+diff --git a/open-sse/translator/request/openai-to-gemini.ts b/open-sse/translator/request/openai-to-gemini.ts
+index 39663cc5b89b6fb24d7f1e583ccebb3ae417c8b3..6e8a49f2ddbc39dc054c5f1354090766e672f8e6 100644
+--- a/open-sse/translator/request/openai-to-gemini.ts
++++ b/open-sse/translator/request/openai-to-gemini.ts
+@@ -10,6 +10,7 @@ import {
+   getAntigravityEnvelopeUserAgent,
+   getAntigravityConversationSessionId,
+ } from "../../services/antigravityIdentity.ts";
++import { resolveAgyTransport } from "../../services/agyTransport.ts";
+ import { fixToolPairs } from "../../services/contextManager.ts";
+ import {
+   capMaxOutputTokens,
+@@ -186,6 +187,7 @@ type CloudCodeEnvelope = {
+ };
+
+ type GeminiToolNameOptions = {
++  acp?: boolean;
+   stripNamespace?: boolean;
+   signatureNamespace?: string | null;
+   signaturelessToolCallMode?: "native" | "text" | "context";
+@@ -951,6 +953,7 @@ export function openaiToCloudCodeGeminiRequest(
+   body: Record<string, unknown>,
+   stream: boolean,
+   options: {
++    acp?: boolean;
+     signatureNamespace?: string | null;
+     signaturelessToolCallMode?: "native" | "text" | "context";
+     supportsSignatureBypass?: boolean;
+@@ -962,6 +965,7 @@ export function openaiToCloudCodeGeminiRequest(
+     stream,
+     {
+       stripNamespace: true,
++      acp: options.acp,
+       signatureNamespace: options.signatureNamespace,
+       signaturelessToolCallMode: options.signaturelessToolCallMode,
+       supportsSignatureBypass:
+@@ -999,7 +1003,7 @@ function prependClientSystemParts(
+   }
+ }
+
+-function wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials = null) {
++function wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials, acp: boolean) {
+   // Fall back to providerSpecificData.projectId — some connections (and post-refresh
+   // credentials) store it there rather than at the top level, which otherwise produced a
+   // spurious 422 "Missing Google projectId" on the Antigravity /v1beta path (#2480).
+@@ -1048,10 +1052,12 @@ function wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials = null) {
+   // with 429 RESOURCE_EXHAUSTED. Keep only the lightweight ANTIGRAVITY_DEFAULT_SYSTEM
+   // in systemInstruction and relocate any client system content (which can be very
+   // large — Hermes ~125k tokens) to the first user message.
+-  const defaultPart: GeminiPart = { text: ANTIGRAVITY_DEFAULT_SYSTEM };
+-  const clientParts = envelope.request.systemInstruction?.parts?.slice() ?? [];
+-  envelope.request.systemInstruction = { role: "system", parts: [defaultPart] };
+-  prependClientSystemParts(envelope.request, clientParts);
++  if (!acp) {
++    const defaultPart: GeminiPart = { text: ANTIGRAVITY_DEFAULT_SYSTEM };
++    const clientParts = envelope.request.systemInstruction?.parts?.slice() ?? [];
++    envelope.request.systemInstruction = { role: "system", parts: [defaultPart] };
++    prependClientSystemParts(envelope.request, clientParts);
++  }
+
+   // Strip Gemini built-in tool *names* out of functionDeclarations — but only while
+   // a native grounding entry (e.g. `{ googleSearch: {} }`) is actually present.
+@@ -1131,17 +1137,20 @@ export function openaiToAntigravityRequest(model, body, stream, credentials = nu
+   const allowSignatureBypass =
+     process.env.ANTIGRAVITY_ALLOW_SIGNATURE_BYPASS === "1" ||
+     process.env.ANTIGRAVITY_ALLOW_SIGNATURE_BYPASS?.toLowerCase() === "true";
++  // ACP needs the assistant call boundary to distinguish continuation from edited history.
++  const acp = resolveAgyTransport(credentials) === "acp";
+   const cloudCodeRequest = openaiToCloudCodeGeminiRequest(model, body, stream, {
+     signatureNamespace,
+-    signaturelessToolCallMode: isThinkingGemini ? "context" : "native",
+-    supportsSignatureBypass: isThinkingGemini ? allowSignatureBypass : true,
++    acp,
++    signaturelessToolCallMode: !acp && isThinkingGemini ? "context" : "native",
++    supportsSignatureBypass: !acp && (!isThinkingGemini || allowSignatureBypass),
+   });
+
+   if (isClaude) {
+     cloudCodeRequest.generationConfig.maxOutputTokens = getAntigravityClaudeOutputTokens(body);
+   }
+
+-  const envelope = wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials);
++  const envelope = wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials, acp);
+
+   // Requests without an explicit limit use the native upstream default.
+   const clientRequestedMaxTokens = body.max_tokens ?? body.max_completion_tokens;
+diff --git a/src/lib/oauth/utils/agyAcpAccounts.ts b/src/lib/oauth/utils/agyAcpAccounts.ts
+index 872757fd47912220e7488cf1edce129bbf9463af..210aa1285056d78d4259cdbe7e7ecdd719f4eff6 100644
+--- a/src/lib/oauth/utils/agyAcpAccounts.ts
++++ b/src/lib/oauth/utils/agyAcpAccounts.ts
+@@ -101,6 +101,7 @@ async function createAgyAcpConnection(
+       agyHome: options.homeId,
+       clientProfile: "cli",
+       autoSync: true,
++      autoFetchModels: true,
+       authMethod: "acp-login",
+       importedAt: new Date().toISOString(),
+     },
+diff --git a/open-sse/services/agyPromptRender.ts b/open-sse/services/agyPromptRender.ts
+index 6e132b6e0166d665a59f59a29d516a27a3750270..803ddde48a1028ff5852fd9ce014d98d12ef57e8 100644
+--- a/open-sse/services/agyPromptRender.ts
++++ b/open-sse/services/agyPromptRender.ts
+@@ -316,10 +316,7 @@ export type AgyRequestBody = { system: string; messages: AgyMessage[] };
+ /**
+  * The request as `{ system, messages }`.
+  *
+- * `systemInstruction` is read as it arrives. The translator keeps only
+- * Antigravity's own default there and moves the client's system prompt into the
+- * first user part (`openai-to-gemini.ts`, #9030), so whatever is in this field is
+- * genuinely system text and belongs in the wrapper `firstTurnParts` writes.
++ * ACP keeps client instructions separate from the user turns.
+  */
+ export function antigravityBodyToMessages(body: unknown): AgyRequestBody {
+   const envelope = isRecord(body) ? body : {};
+diff --git a/open-sse/translator/helpers/geminiHelper.ts b/open-sse/translator/helpers/geminiHelper.ts
+index f8d4d5a395706fc70aea80f09cbf74eff8a57126..a1d23418cd4b6e4fddac5f58736d2a79f70b3867 100644
+--- a/open-sse/translator/helpers/geminiHelper.ts
++++ b/open-sse/translator/helpers/geminiHelper.ts
+@@ -1050,6 +1050,7 @@ export const GEMINI_PLACEHOLDER_SCHEMA = Object.freeze({
+ export function cleanJSONSchemaForAntigravity(
+   schema: unknown,
+   options: {
++    acp?: boolean;
+     preserveNullable?: boolean;
+     /** Request-wide `$ref` expansion budget, shared by tool and response schemas. */
+     budget?: SchemaBudget;
+@@ -1063,6 +1064,8 @@ export function cleanJSONSchemaForAntigravity(
+   const meter = createSchemaMeter(options.budget ?? createSchemaBudget(), location);
+   const root = cloneSchemaValue(schema);
+   let cleaned = inlineLocalSchemaRefs(root, root, new Set<string>(), meter);
++  // MCP uses JSON Schema, not the HTTP protobuf subset. Keep the shared expansion budget.
++  if (options.acp) return cleaned;
+
+   // Phase 0a: schema positions holding a non-object (array-shaped `properties`,
+   // primitive property values, shorthand string / tuple `items`, strings inside
+diff --git a/open-sse/translator/helpers/geminiToolsSanitizer.ts b/open-sse/translator/helpers/geminiToolsSanitizer.ts
+index 74e28545381b850974372291d4d429f21049a69c..7c924981a5e78da9e2f2792acb3551e949fc0c4b 100644
+--- a/open-sse/translator/helpers/geminiToolsSanitizer.ts
++++ b/open-sse/translator/helpers/geminiToolsSanitizer.ts
+@@ -19,6 +19,7 @@ type GeminiTool = {
+ };
+
+ type GeminiToolSanitizationOptions = {
++  acp?: boolean;
+   stripNamespace?: boolean;
+   toolNameMap?: Map<string, string> | null;
+   /** Request-wide `$ref` expansion budget; one is created per call when absent. */
+@@ -258,7 +259,11 @@ export function buildGeminiTools(
+   // sanitized form, or the same raw name repeated across tool groups).
+   const seenToolNames = new Set<string>();
+   let googleSearchTool: GeminiTool | null = null;
+-  const schemaOptions = { budget: options.schemaBudget ?? createSchemaBudget(), location: "tools" };
++  const schemaOptions = {
++    budget: options.schemaBudget ?? createSchemaBudget(),
++    location: "tools",
++    acp: options.acp,
++  };
+
+   for (const rawTool of tools) {
+     if (!isRecord(rawTool)) {

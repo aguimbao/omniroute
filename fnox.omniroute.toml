@@ -7,6 +7,7 @@ type = 'proton-pass'
 PROTON_PASS_CREDENTIALS = { default = 'true' }
 
 [profiles.omniroute.secrets]
+DEEPSEEK_API_KEY = { provider = 'protonpass', value = '_SRNE44iXn2tzlEoD3-RQB-j58JCT4OPEBly8GtArIJ6DUGVBUd1o5pOSNoZv8IMFPXJGNBcHRPTVLjWnDAV1Q==/_yYwvK-weA-u7q0Zh7kwaLn34ojW9fE0kMeqMSRteMbLTd_nISBLe0uxSeiAuaN-JEaS59447wDwx_MZCubNlQ==/API_KEY' }
 JWT_SECRET = { provider = 'protonpass', value = 'xSvORW-5btPky1qozvD21E-snLAoS3sOAPoePCW0gxqK6mMZZmCmTpdoIE0YCJal_wbwq7G70Fl0RNVi2bKm5Q==/dXOnKyLBNc4xh1wAobXToBu5RwUuJSgx7fkySyLafcobDE-CYbkRT3FhcZ8_I6ebZ86k8XCCQNHF3km3o8q2fw==/JWT_SECRET' }
 STORAGE_ENCRYPTION_KEY = { provider = 'protonpass', value = 'xSvORW-5btPky1qozvD21E-snLAoS3sOAPoePCW0gxqK6mMZZmCmTpdoIE0YCJal_wbwq7G70Fl0RNVi2bKm5Q==/dXOnKyLBNc4xh1wAobXToBu5RwUuJSgx7fkySyLafcobDE-CYbkRT3FhcZ8_I6ebZ86k8XCCQNHF3km3o8q2fw==/STORAGE_ENCRYPTION_KEY' }
 STORAGE_ENCRYPTION_KEY_VERSION = { default = 'v1' }
@@ -22,4 +23,11 @@ NVIDIA_NIM_API_KEY = { provider = 'protonpass', value = 'mkpBsH60Tnrt46Bz5pNXiIe
 TOKENROUTER_API_KEY = { provider = 'protonpass', value = 'mFEoupkN0Hsg7eALKh9IXL0lFIK2VlNEKWFwxLriEnkRA4Ndy6QManmtKEDxQn5kJvKOjnpavnJ5AF3zG9XI7Q==/EsFcMriczN1A8jdtn0ID6TqhrSzLuVc2roGYbDaEuoxbp9UDy1wHKRTT0GuF0Jv4UpqKrzmrKreRPr9vRxJ4hQ==/API_KEY' }
 TOKENROUTER_MANAGEMENT_KEY = { provider = 'protonpass', value = 'mFEoupkN0Hsg7eALKh9IXL0lFIK2VlNEKWFwxLriEnkRA4Ndy6QManmtKEDxQn5kJvKOjnpavnJ5AF3zG9XI7Q==/EsFcMriczN1A8jdtn0ID6TqhrSzLuVc2roGYbDaEuoxbp9UDy1wHKRTT0GuF0Jv4UpqKrzmrKreRPr9vRxJ4hQ==/MANAGEMENT_KEY' }
 ORCAROUTER_API_KEY = { provider = 'protonpass', value = 'rhajWh6vGe7SzOCzvgsmAGE1lPHQblijlv4t-VjgKGr1e1UKEASnPyvIt1gReehO206Mt9e9C349Lv3VAM5RKA==/DHSvyPEZyAZI9VRt40Ty9r_UOOvwESAXRBsdgXS3YXzx5N7eMcuOkO1npxLEJIFkrb0AQ6KWY7L9mF7NIi8SbQ==/API_KEY' }
-ANTHROPIC_API_KEY = { provider = 'protonpass', value = 'rb_IIDi5HuFK8pkeEtPKDaOu0hbNI2xX8ENHAYKfhJ3KDun689hrUFMwSvW_XYa5KerVYo2zKYKEVS4yZE8uKA==/Tf7dc7TX8RQ-EKvsqmSc9JJJJLv4vsUk43y-7LQnU3y6cvGA9HavcED0FrL2SqvimxacYAdl7siTApZ-CItzzw==/API_KEY' }
+KILO_API_KEY = { provider = 'protonpass', value = 'aFYOGr_EV7-xaVNJvM4981oM04SN-8YIMy3g3tV20T2UzeO73_g_OSiFUsrf78pdbUuNgV1pcElNhZQZWU5JIg==/S3CuzEE0cJeyIz7OCZHQKh9wYUBVsmrog8Mc4vnOuzuxW0k3Ll10ROtrMk853350bQEvdw5T5kku841xcN6Vyg==/API_KEY' }
+ZYLO_API_KEY = { provider = 'protonpass', value = '3T89HwZHwmY0_TZk-5I7C4_WPkqg789rOcok2MD_ztEgXX8CrlSuFQeL4Y-IMWIaWgl3237v41lWau6EECIGKQ==/QeLha6FffYF98MwSb_UEDxZq9g0sEVucBkR-XY-aBxi_LaGdWLI-g4n9_KGTIFlShBZU0rntfQDc-PAqFgKP6g==/API_KEY' }
+SEPTOR_API_KEY = { provider = 'protonpass', value = 'PBYNu9ZofvkP-BI4BK4asfIqELVCjNEzUUdGg61l013dsHnSJj_fA8OkpuLYEsOUN69kiOUMdAG3pDqhKT2gKw==/fLOIG6SnB3ah9_U5VkUZAmauBJhXaMAg_tf5G2_B7ym4SWHxaOUKiO6XlDhKP0GWxWu_Zj6xFFqtlh5jWutXNA==/API_KEY' }
+GONKA_BROKER_API_KEY = { provider = 'protonpass', value = 'mgLi8ig5WsCIOMgHI1G_GHVsu2bRhbfh1ubYImzbAt-cRU3_m2QrAsaPIe51yTk3G2iFBi2UfVuZTKkDEv8Upg==/a12cPyA1borIbmcq-XHZhl6gOKaYVr8zayjNhm0vXlVy50grGA0sI12kne4RUkzFu4iG6_H18v-nZSwX0UP93Q==/API_KEY' }
+NARAROUTER_API_KEY = { provider = 'protonpass', value = '5W2QBIepB65zYvse5vYZViXxD7lG2foadmz3rgPkq3dIMO_9WbM1abSTn9CQEj_VI0w8jcNYmJero3kv_l3bEQ==/l6AgaWL4tBOkkPgkM2gRPswLe9aiipuP0Aswh6pl8XboNdQSPsNHJcLRRxz-xPZ5MEcCyzQX4lVnLsCWxg40-A==/API_KEY' }
+TOKENHARBOR_API_KEY = { provider = 'protonpass', value = 'dyspVnQErTh-TZtrbp0wZZTaqM1L4O7q5y9DyzLbNjIjOAlWTrvdwW5a8KVN76XAGA-WbE7H1AzHAMqko4hfow==/Cw7WdD7umKElgCW4shvQ02RjrTRnqwmcew1bGapqIhZRoXalNjGTH7qEUkRCHe0NcNBvAo3lqBrnVnjPvTCNUA==/API_KEY' }
+ANTHROPIC_API_KEY_1 = { provider = 'protonpass', value = 'rb_IIDi5HuFK8pkeEtPKDaOu0hbNI2xX8ENHAYKfhJ3KDun689hrUFMwSvW_XYa5KerVYo2zKYKEVS4yZE8uKA==/Tf7dc7TX8RQ-EKvsqmSc9JJJJLv4vsUk43y-7LQnU3y6cvGA9HavcED0FrL2SqvimxacYAdl7siTApZ-CItzzw==/API_KEY_1' }
+ANTHROPIC_API_KEY_2 = { provider = 'protonpass', value = 'rb_IIDi5HuFK8pkeEtPKDaOu0hbNI2xX8ENHAYKfhJ3KDun689hrUFMwSvW_XYa5KerVYo2zKYKEVS4yZE8uKA==/Tf7dc7TX8RQ-EKvsqmSc9JJJJLv4vsUk43y-7LQnU3y6cvGA9HavcED0FrL2SqvimxacYAdl7siTApZ-CItzzw==/API_KEY_2' }

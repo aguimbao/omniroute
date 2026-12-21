@@ -18,6 +18,8 @@
 description = 'Run all code quality checks via hk'
 shell = 'nu -c'
 run = '''
+let shell_scripts = (^git ls-files -- '*.sh' '*.bash' | lines)
+if ($shell_scripts | is-not-empty) { error make {msg: $"Use Nushell for scripts: ($shell_scripts | str join ', ')"} }
 if ($env.GH_TOKEN? | is-not-empty) or ($env.GITHUB_TOKEN? | is-not-empty) {
   hk check --all
 } else if (which fnox | is-not-empty) {
