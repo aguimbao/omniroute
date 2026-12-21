@@ -45,6 +45,8 @@ jobs:
           account: user
           token: ${{ steps.fnox-token.outputs.token }}
           image-names: omniroute
-          tag-selection: both
+          # Only SHA-only versions are disposable; retain releases and untagged provenance.
+          tag-selection: tagged
+          image-tags: 'sha-???????'
           cut-off: 1d
           keep-n-most-recent: 10
