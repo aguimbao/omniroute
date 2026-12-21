@@ -1,6 +1,6 @@
 env = 'exec'
 
-import = ['./fnox.omniroute.toml']
+import = ['./runtime/fnox.omniroute.toml']
 
 [providers.protonpass]
 type = 'proton-pass'

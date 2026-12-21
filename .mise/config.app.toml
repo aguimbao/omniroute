@@ -2,98 +2,14 @@
 FNOX_PROFILE = '{% if env.FNOX_PROFILE %}{{ env.FNOX_PROFILE }},{% endif %}omniroute'
 
 [tasks.provision]
-description = 'Waits for server healthcheck, then runs automatic provider provisioning against the management API. Non-fatal, idempotent'
+description = 'Wait for server health, then reconcile providers and models through the management API'
 shell = 'nu -c'
 run = '''
-const MAPPING = [
-    {provider: "agy"}
-    {provider: "codex", oauth: "codex"}
-    {env: "ANTHROPIC_API_KEY_1", provider: "anthropic"}
-    {env: "ANTHROPIC_API_KEY_2", provider: "anthropic", name: "auto-2"}
-    {env: "OPENROUTER_API_KEY", provider: "openrouter"}
-    {env: "OPENCODE_ZEN_API_KEY", provider: "opencode-zen"}
-    {env: "NVIDIA_NIM_API_KEY", provider: "nvidia"}
-    {env: "TOKENROUTER_API_KEY", provider: "tokenrouter", psd: {consoleApiKey: "TOKENROUTER_MANAGEMENT_KEY"}}
-    {env: "ORCAROUTER_API_KEY", provider: "orcarouter"}
-    {env: "KILO_API_KEY", provider: "kilo-gateway"}
-    {env: "NARAROUTER_API_KEY", provider: "nara"}
-    {env: "TOKENHARBOR_API_KEY", provider: "tokenharbor"}
-    {env: "GONKA_BROKER_API_KEY", provider: "openai-compatible-chat-gonka-broker", prefix: "gonka-broker", baseUrl: "https://proxy.gonkabroker.com/v1"}
-    {env: "ZYLO_API_KEY", provider: "zylo-api", manualModels: true}
-    {env: "SEPTOR_API_KEY", provider: "septor"}
-    {env: "DEEPSEEK_API_KEY", provider: "deepseek"}
-]
-
-const MODEL_COMBOS = []
-
-# Visible catalog (modelVisibilityAllowlist) plus per-model overrides of what /v1/models reports.
-# Only fields that differ from OmniRoute's own metadata are set.
-const VISIBLE_MODELS = {
-    agy: {
-        "gemini-4-hydrogen-low": {}
-        "gemini-4-hydrogen-medium": {}
-        "gemini-4-hydrogen-high": {}
-        "gemini-4-hydrogen-xhigh": {}
-        "gemini-helium-low": {}
-        "gemini-helium-medium": {}
-        "gemini-helium-high": {}
-        "gemini-helium-xhigh": {}
-    }
-    nvidia: {
-        "moonshotai/kimi-k3.1-pro": {output: 65536, efforts: [low medium high max]}
-        "minimaxai/minimax-m3.1-flash": {context: 262144, output: 262144}
-        "z-ai/glm-5.3-flash": {context: 1000000, output: 131072, efforts: [low high max]}
-    }
-    "opencode-zen": {
-        "deepseek-v4.1-flash-free": {context: 200000, output: 32000, efforts: [low high max]}
-        "muse-ember-1.1-free": {context: 1048576, output: 270000}
-        "hy4-flash-free": {context: 1048576, output: 65536}
-    }
-    "kilo-gateway": {
-        "prime-intellect/intellect-4:free": {}
-    }
-    "gonka-broker": {
-        "zai-org/GLM-5.3-Flash": {efforts: [low high max], vision: false}
-    }
-    "zylo-api": {
-        "kimi-k3.1-pro": {context: 1048576, custom: {supportsVision: true}}
-        "glm-5.3-flash": {context: 1048576, custom: {supportsVision: true}}
-    }
-    nara: {
-        "glm-5.3-flash-free": {context: 256000}
-    }
-    septor: {
-        "deepseek-v4.1-flash-free": {}
-        "glm-5.3-flash-free": {}
-    }
-    openrouter: {
-        "z-ai/glm-5.3:free": {}
-        "prime-intellect/intellect-4:free": {}
-    }
-    tokenrouter: {
-        "deepseek/deepseek-v4.1-flash-1214-free": {}
-    }
-    orcarouter: {
-        "deepseek/deepseek-v4.1-flash-1214-free": {context: 1048576, output: 384000, efforts: [low high max]}
-        "z-ai/glm-5.3-flash-free": {context: 1000000, output: 128000, efforts: [low high max]}
-    }
-    codex: {
-        "gpt-6.3-astra": {}
-        "gpt-6.2-sol": {output: 128000, efforts: [low medium high xhigh max ultra]}
-        "gpt-6.2-astra": {output: 128000, efforts: [low medium high xhigh max ultra]}
-        "gpt-6.1-terra": {output: 128000, efforts: [low medium high xhigh max ultra]}
-        "gpt-6-luna": {}
-    }
-    deepseek: {
-        "deepseek-flash": {}
-    }
-    anthropic: {
-        "claude-fable-5-2": {efforts: [low medium high xhigh max]}
-        "claude-opus-5-5": {}
-        "claude-sonnet-5-5": {}
-        "claude-haiku-5-5": {}
-    }
-}
+use /app/catalog.nu [check-removals validate-catalog]
+let catalog = (validate-catalog ($env.PROVISION_CATALOG | from json))
+let MAPPING = $catalog.providers
+let VISIBLE_MODELS = $catalog.models
+let MODEL_COMBOS = $catalog.combos
 
 const OVERRIDE_KEYS = [[field key]; [context context_length] [output max_output_tokens] [efforts reasoning_efforts] [vision vision]]
 
@@ -107,7 +23,7 @@ def usable [raw: string] {
 
 def provider-settings [m: record] {
     let discover = not ($m.manualModels? | default false)
-    $m | get -o psd | default {} | items {|field, env_name|
+    $m | get -o settings | default {} | items {|field, env_name|
         {field: $field, value: ($env | get -o $env_name | default "" | str trim)}
     } | where {|r| usable $r.value } | reduce --fold {autoSync: $discover, autoFetchModels: $discover} {|r, acc| $acc | merge {($r.field): $r.value}}
 }
@@ -119,7 +35,7 @@ def find-auto [conns: list, provider: string, name: string] {
 def ensure-node [base: string, headers: record, m: record, existing: any] {
     let url = $"($base)/api/provider-nodes"
     let nodes = (http get --headers $headers $url | get nodes)
-    let matches = ($nodes | where {|n| $n.id == $m.provider or (($n.prefix? | default "" | str lowercase) == $m.prefix) })
+    let matches = ($nodes | where {|n| $n.id == $m.id or (($n.prefix? | default "" | str lowercase) == $m.prefix) })
     let spec = {type: "openai-compatible", apiType: "chat", prefix: $m.prefix, baseUrl: $m.baseUrl}
     let node = if ($matches | is-empty) and $existing == null {
         let body = ($spec | merge {name: $m.prefix, providerIdSuffix: $m.prefix})
@@ -127,7 +43,7 @@ def ensure-node [base: string, headers: record, m: record, existing: any] {
     } else if ($matches | length) == 1 { $matches.0 } else { null }
     let psd = ($existing | get -o providerSpecificData | default {})
     if $node == null { error make {msg: $"Ambiguous or missing provider node: ($m.prefix)"} }
-    let conflict = ($node.id != $m.provider or ($node | select -o type apiType prefix baseUrl) != $spec)
+    let conflict = ($node.id != $m.id or ($node | select -o type apiType prefix baseUrl) != $spec)
     let mismatch = ($existing != null and ($psd | select -o apiType prefix baseUrl) != ($spec | reject type))
     let custom = ([$node $psd] | any {|row| ($row | select -o chatPath modelsPath customHeaders customJsonConfig | values | any {|v| $v | is-not-empty}) })
     if $conflict or $mismatch or $custom {
@@ -137,7 +53,7 @@ def ensure-node [base: string, headers: record, m: record, existing: any] {
 
 def visibility-ids [models: record, mapping: list] {
     $models | items {|p, ms|
-        let providers = ([$p] | append ($mapping | where {|m| $m.prefix? == $p} | each {|m| $m.provider}))
+        let providers = ([$p] | append ($mapping | where {|m| $m.prefix? == $p} | each {|m| $m.id}))
         $providers | each {|provider| $ms | columns | each {|id| $"($provider)/($id)"}} | flatten
     } | flatten | uniq
 }
@@ -193,11 +109,11 @@ def restore-oauth [base: string, headers: record] {
         return
     }
     let saved = ($raw | from json)
-    let existing = (http get --headers $headers $"($base)/api/providers" | get -o connections | default [])
+    let existing = (http get --headers $headers $"($base)/api/providers" | get connections)
 
     for m in ($MAPPING | where {|m| ($m | get -o oauth) == "codex" }) {
-        let known = ($existing | where {|c| ($c | get -o provider) == $m.provider} | each {|c| $c | get -o email | default ""})
-        for e in ($saved | get -o $m.provider | default []) {
+        let known = ($existing | where {|c| ($c | get -o provider) == $m.id} | each {|c| $c | get -o email | default ""})
+        for e in ($saved | get -o $m.id | default []) {
             if $e.email in $known {
                 print "[provision] Codex already connected — skipping restore"
                 continue
@@ -235,7 +151,7 @@ def do-provision [] {
     mut listed = false
     for list_try in 1..5 {
         try {
-            $all = (http get --headers $headers $"($base)/api/providers" | get -o connections | default [])
+            $all = (http get --headers $headers $"($base)/api/providers" | get connections)
             $listed = true
             break
         } catch {|err|
@@ -245,24 +161,29 @@ def do-provision [] {
     }
 
     if not $listed {
-        print "[provision] could not list connections upfront — skipping key upserts to prevent duplicates"
-        return
+        error make {msg: "Cannot check active connections; refusing to provision"}
     }
+
+    let allow = ($MAPPING.id | uniq)
+    let enforce = (($env.BLOCK_FREE_PROVIDERS? | default "true" | str trim | str lowercase) not-in ["false" "0" "off" "no"])
+    # Rankings require Arena scores, and the catalog hides unavailable local CLIs.
+    let noauth_ids = (open /opt/noauth-providers.json)
+    if $enforce { check-removals $all $allow $noauth_ids $catalog.deactivate }
 
     for m in $MAPPING {
         let env_name = ($m | get -o env | default "")
         if ($env_name | is-empty) {
-            print $"[provision] ($m.provider): no env mapping — skipping key upsert"
+            print $"[provision] ($m.id): no env mapping — skipping key upsert"
             continue
         }
         let value = ($env | get -o $env_name | default "")
         if not (usable $value) {
-            print $"[provision] ($m.provider): no usable ($env_name) — skipped"
+            print $"[provision] ($m.id): no usable ($env_name) — skipped"
             continue
         }
         let psd = (provider-settings $m)
         let name = ($m | get -o name | default "auto")
-        let existing_auto = (find-auto $all $m.provider $name)
+        let existing_auto = (find-auto $all $m.id $name)
 
         if ($m.prefix? | is-not-empty) { ensure-node $base $headers $m $existing_auto }
         if ($existing_auto | is-not-empty) {
@@ -275,20 +196,20 @@ def do-provision [] {
             for upd_try in 1..5 {
                 try {
                     http put --content-type application/json --headers $headers $"($base)/api/providers/($cid)" $update_body
-                    print $"[provision] ($m.provider): connection ($cid) updated"
+                    print $"[provision] ($m.id): connection ($cid) updated"
                     $success = true
                     break
                 } catch {|err|
-                    print $"[provision] ($m.provider): update attempt ($upd_try)/5 FAILED — ($err.msg | str substring 0..400)"
+                    print $"[provision] ($m.id): update attempt ($upd_try)/5 FAILED — ($err.msg | str substring 0..400)"
                     if $upd_try < 5 { sleep 2sec }
                 }
             }
             if not $success {
-                print $"[provision] ($m.provider): updating connection FAILED after 5 attempts"
+                print $"[provision] ($m.id): updating connection FAILED after 5 attempts"
             }
         } else {
             let body = {
-                provider: $m.provider
+                provider: $m.id
                 providerSpecificData: $psd
                 entries: [{name: $name, apiKey: ($value | str trim)}]
             }
@@ -296,18 +217,18 @@ def do-provision [] {
             for bulk_try in 1..5 {
                 if $bulk_try > 1 {
                     let relisted = (try {
-                        http get --headers $headers $"($base)/api/providers" | get -o connections | default []
+                        http get --headers $headers $"($base)/api/providers" | get connections
                     } catch {|err|
-                        print $"[provision] ($m.provider): re-list before retry FAILED — ($err.msg | str substring 0..400)"
+                        print $"[provision] ($m.id): re-list before retry FAILED — ($err.msg | str substring 0..400)"
                         null
                     })
                     if $relisted == null {
-                        print $"[provision] ($m.provider): cannot confirm the previous create did not land — not retrying to avoid a duplicate connection"
+                        print $"[provision] ($m.id): cannot confirm the previous create did not land — not retrying to avoid a duplicate connection"
                         break
                     }
                     $all = $relisted
-                    if (find-auto $all $m.provider $name | is-not-empty) {
-                        print $"[provision] ($m.provider): verified connection already created"
+                    if (find-auto $all $m.id $name | is-not-empty) {
+                        print $"[provision] ($m.id): verified connection already created"
                         $success = true
                         break
                     }
@@ -317,20 +238,20 @@ def do-provision [] {
                     let errs = ($res | get -o errors | default [])
                     if ($errs | is-not-empty) {
                         let err_msg = ($errs | get 0 | get -o message | default "bulk entry error")
-                        print $"[provision] ($m.provider): bulk create returned error — ($err_msg)"
+                        print $"[provision] ($m.id): bulk create returned error — ($err_msg)"
                         if $bulk_try < 5 { sleep 2sec }
                     } else {
-                        print $"[provision] ($m.provider): connection created"
+                        print $"[provision] ($m.id): connection created"
                         $success = true
                         break
                     }
                 } catch {|err|
-                    print $"[provision] ($m.provider): attempt ($bulk_try)/5 FAILED — ($err.msg | str substring 0..400)"
+                    print $"[provision] ($m.id): attempt ($bulk_try)/5 FAILED — ($err.msg | str substring 0..400)"
                     if $bulk_try < 5 { sleep 2sec }
                 }
             }
             if not $success {
-                print $"[provision] ($m.provider): provisioning FAILED after 5 attempts"
+                print $"[provision] ($m.id): provisioning FAILED after 5 attempts"
             }
         }
     }
@@ -342,7 +263,7 @@ def do-provision [] {
     mut refreshed = false
     for list_try in 1..5 {
         try {
-            $all = (http get --headers $headers $"($base)/api/providers" | get -o connections | default [])
+            $all = (http get --headers $headers $"($base)/api/providers" | get connections)
             $refreshed = true
             break
         } catch {|err|
@@ -352,13 +273,10 @@ def do-provision [] {
     }
 
     if not $refreshed {
-        print "[provision] could not list connections — skipping sync & blocking"
-        return
+        error make {msg: "Cannot refresh connections; refusing to sync or block"}
     }
 
-    let allow = ($MAPPING | each {|m| $m.provider} | uniq)
-    let enforce = (($env.BLOCK_FREE_PROVIDERS? | default "true" | str trim | str lowercase) not-in ["false" "0" "off" "no"])
-    if not $enforce {
+    if $enforce { check-removals $all $allow $noauth_ids $catalog.deactivate } else {
         print "[provision] BLOCK_FREE_PROVIDERS is off — providers outside MAPPING are not deactivated or blocked"
     }
 
@@ -388,7 +306,7 @@ def do-provision [] {
         let cid = $conn | get -o id
         if ($cid | is-empty) { continue }
         let psd = ($conn | get -o providerSpecificData | default {})
-        let mapping = ($MAPPING | where provider == $conn.provider | first)
+        let mapping = ($MAPPING | where id == $conn.provider | first)
         let settings = (provider-settings $mapping)
         if ($settings | items {|k, v| ($psd | get -o $k) != $v} | any {|x| $x}) {
             mut updated = false
@@ -433,8 +351,6 @@ def do-provision [] {
         print $"[provision] catalog list FAILED — falling back to connection providers ($err.msg | str substring 0..800)"
     }
     let conn_providers = ($all | default [] | each {|c| $c | get -o provider | default ""} | where {|p| ($p | is-not-empty)} | uniq)
-    # Rankings require Arena scores, and the model catalog hides unavailable local CLIs.
-    let noauth_ids = (open /opt/noauth-providers.json)
     mut free_ids = []
     try {
         $free_ids = (http get --headers $headers $"($base)/api/free-provider-rankings?limit=100" | get -o rankings | default [] | each {|r| $r | get -o id | default ""})
@@ -576,6 +492,6 @@ try {
 } catch {|err|
     "" | save -f /tmp/provision.failed
     print -e $"[provision] failed — ($err.msg | str substring 0..800)"
-    print -e $"[provision] debug ($err.debug | str substring 0..1200)"
+    exit 1
 }
 '''

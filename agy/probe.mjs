@@ -183,7 +183,8 @@ if (phase === "fixture") {
     assert.equal(settings.hideAutoCombos, true);
     assert.equal(settings.hideNoThinkVariants, true);
     assert.equal(settings.leanCatalog, false);
-    assert.equal(settings.modelVisibilityAllowlist.filter((id) => id.startsWith("agy/")).length, 8);
+    assert.equal(settings.modelVisibilityAllowlist.length, 5);
+    assert.ok(settings.modelVisibilityAllowlist.includes("agy/gemini-4-hydrogen-low"));
     await request("/api/settings", "PATCH", { blockedProviders: [marker] });
   } else {
     assert.ok(settings.blockedProviders.includes("agy"));

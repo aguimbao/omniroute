@@ -3,6 +3,7 @@
   "packages": {
     ".": {
       "release-type": "simple",
+      "exclude-paths": ["runtime"],
       "include-v-in-tag": true
     }
   }
