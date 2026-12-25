@@ -1,6 +1,6 @@
 #!/usr/bin/env nu
 
-export const version = '1.6.1'
+export const version = '1.6.4'
 const archive = '0e5b22d92b4b1198aa5d04c480c29af2e63c5b40a5db51ce23a854e5e6cf89d8'
 export const binary = 'e869e05af550c882eae13572921ede9384eb605f48c91e2ff8921cec91991237'
 const agy = $"/cache/agy-($binary)"
