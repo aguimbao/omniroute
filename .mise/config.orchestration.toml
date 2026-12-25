@@ -1,5 +1,5 @@
 [tools]
-'aqua:jdx/pitchfork' = '2.39.0'
+'aqua:jdx/pitchfork' = '2.41.0'
 
 [tasks.setup]
 description = 'Prepare the stack image, persistent resources and verified agy CLI cache'
