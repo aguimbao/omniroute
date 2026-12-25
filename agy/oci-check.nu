@@ -51,7 +51,7 @@ def main [source: string, executable: string] {
 
     [
       $"FROM ($bases.0.image)"
-      'RUN apk add --no-cache nodejs-24=24.22.3-r2 ca-certificates-bundle=20261020-r1'
+      'RUN apk add --no-cache nodejs-24=24.22.3-r2 ca-certificates-bundle=20261118-r0'
       'COPY --chown=1000:1000 src/ /src/'
       'COPY --chmod=0444 agy-mcp-server.mjs /opt/agy-mcp-server.mjs'
       'USER 1000:1000'
