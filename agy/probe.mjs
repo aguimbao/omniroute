@@ -8,7 +8,7 @@ const credential = data + "/synthetic-key";
 const connection = "conn1";
 const marker = "offline-candidate";
 const admin = process.env.OMNIROUTE_API_KEY;
-if (["seed", "candidate", "mock", "rollback"].includes(phase)) {
+if (["seed", "candidate", "mock", "rollback", "recovery"].includes(phase)) {
   const db = new DatabaseSync(data + "/storage.sqlite", { readOnly: true });
   try {
     const applied = db.prepare("SELECT 1 FROM _omniroute_migrations WHERE version = ?");
@@ -188,35 +188,47 @@ if (phase === "fixture") {
   writeFileSync(credential, key, { flag: "wx", mode: 0o600 });
   await request("/api/v1/files", "GET", undefined, key);
 } else {
-  assert.ok(["candidate", "rollback"].includes(phase));
+  assert.ok(["candidate", "rollback", "recovery"].includes(phase));
   const settings = await request("/api/settings");
   assert.ok(!(settings.blockedProviders ?? []).includes(marker));
   assert.ok(settings.blockedProviders.includes("offline-stock"));
-  assert.ok(!settings.blockedProviders.includes("agy"));
-  for (const id of ["auggie", "zcode"]) assert.ok(settings.blockedProviders.includes(id), id);
   const { overrides } = await request("/api/model-capability-overrides");
-  for (const [target, value] of [
-    ["nvidia/offline-unmanaged", 8192],
-    ["nara/glm-5.3-flash-free", 256000],
-    ["zylo-api/glm-5.3-flash", 1048576],
-    ["zylo-api/kimi-k3.1-pro", 1048576],
-  ]) {
-    assert.ok(
-      overrides.some((o) => o.target === target && o.key === "context_length" && o.value === value),
-      target,
-    );
-  }
   assert.ok(
     overrides.some(
       (o) =>
-        o.target === "codex/gpt-6.2-sol" && o.key === "max_output_tokens" && o.value === 128000,
+        o.target === "nvidia/offline-unmanaged" && o.key === "context_length" && o.value === 8192,
     ),
   );
-  assert.equal(settings.hideAutoCombos, true);
-  assert.equal(settings.hideNoThinkVariants, true);
-  assert.equal(settings.leanCatalog, false);
-  assert.equal(settings.modelVisibilityAllowlist.length, 5);
-  assert.ok(settings.modelVisibilityAllowlist.includes("agy/gemini-4-hydrogen-low"));
+  if (phase === "recovery") {
+    assert.ok(settings.blockedProviders.includes("agy"));
+    assert.ok(!overrides.some((o) => o.target === "nara/glm-5.3-flash-free"));
+  } else {
+    assert.ok(!settings.blockedProviders.includes("agy"));
+    for (const id of ["auggie", "zcode"]) assert.ok(settings.blockedProviders.includes(id), id);
+    for (const [target, value] of [
+      ["nara/glm-5.3-flash-free", 256000],
+      ["zylo-api/glm-5.3-flash", 1048576],
+      ["zylo-api/kimi-k3.1-pro", 1048576],
+    ]) {
+      assert.ok(
+        overrides.some(
+          (o) => o.target === target && o.key === "context_length" && o.value === value,
+        ),
+        target,
+      );
+    }
+    assert.ok(
+      overrides.some(
+        (o) =>
+          o.target === "codex/gpt-6.2-sol" && o.key === "max_output_tokens" && o.value === 128000,
+      ),
+    );
+    assert.equal(settings.hideAutoCombos, true);
+    assert.equal(settings.hideNoThinkVariants, true);
+    assert.equal(settings.leanCatalog, false);
+    assert.equal(settings.modelVisibilityAllowlist.length, 5);
+    assert.ok(settings.modelVisibilityAllowlist.includes("agy/gemini-4-hydrogen-low"));
+  }
   if (phase === "candidate") {
     for (const provider of ["agy", "antigravity"]) {
       for (const action of [

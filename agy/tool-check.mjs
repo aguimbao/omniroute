@@ -6,7 +6,11 @@ import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 
 if (process.argv[1] === "/tmp/fake-agy.mjs") {
-  if (process.argv[2] === "acp") await agent();
+  if (process.argv.includes("--settings")) {
+    assert.equal(process.argv[2], "--settings");
+    assert.equal(process.argv[4], "acp");
+    await agent();
+  } else if (process.argv[2] === "acp") await agent();
   else if (process.argv[2] === "models")
     console.log("gemini-4-hydrogen-low\tHydrogen Low\ngemini-helium-low\tHelium Low");
   else if (process.argv[2] === "--version") console.log("1.6.1");

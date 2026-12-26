@@ -81,21 +81,30 @@ homes and filtered environment variables do not provide OS isolation.
    blocks generic Antigravity OAuth sign-in, token imports and direct image requests in ACP mode.
    These guards do not remove previously stored credentials.
    Both stacks restore missing Codex accounts from the same Proton Pass backup, never saved Google refresh tokens. Only production writes the backup.
-3. Operator: run `mise run down` without pruning. Preserve a verified, consistent stopped copy of
+3. Before any new setup or cutover, copy the exact 2.1.0 CLI executable,
+   `agy-e869e05af550c882eae13572921ede9384eb605f48c91e2ff8921cec91991237`, from the CLI cache to
+   private storage outside that volume and the checkout. Check that the copy's SHA-256 equals the
+   digest in its name. A matching version number is not enough. A fresh 2.1.0 setup can no longer
+   obtain this binary, so stop if you cannot retain it. Do not prune or remove the CLI cache. This
+   release uses a different content-addressed name, so both executables can coexist there.
+4. Operator: run `mise run down` without pruning. Preserve a verified, consistent stopped copy of
    both application and Redis volumes, including account homes and the corresponding encryption
    key reference. Confirm recovery is possible before proceeding. Never rely on OAuth export alone.
-4. Operator: run `mise run setup`, then `mise run up`. Check health, provisioning, existing
+5. Operator: run `mise run setup`, then `mise run up`. Check health, provisioning, existing
    providers and Redis before routing requests. Setup does not sign in. Only with separate account
    approval use the dashboard's Antigravity ACP sign-in, not token import. Confirm the connection
    has `transport: acp` and its own account home. Offline checks do not establish Google policy
    compliance, subscription access or incremental streaming.
-5. On failure, use `pitchfork stop omniroute-app omniroute-redis`, **not** `mise run down`:
+6. On failure, use `pitchfork stop omniroute-app omniroute-redis`, **not** `mise run down`:
    production `down` exports credentials from the fixed application volume. Verify both writers
    stopped. Preserve the failed pair separately and verify those copies before freeing any names.
    Restore the matched pre-upgrade pair into fresh `omniroute-app-data` and `omniroute-redis-data`
    volumes. Never redirect only the daemon mounts: backup must read the same restored volume.
    Verify integrity, restore the previous checkout, catalog, encryption reference and image digest,
-   then use its setup and startup steps. Never start the old image on migrated state. Check Redis,
+   and confirm the CLI cache holds the old executable with the SHA-256 above. If it is missing,
+   put the retained copy back under its original name, owned by UID 1000 with mode `0500`, and
+   check it again. Then use the previous setup and startup steps: setup only accepts the existing
+   file and cannot download it again. Never start the old image on migrated state. Check Redis,
    settings and Codex authentication before reopening traffic or resuming backups; rotated
    credentials may require operator reauthentication.
 
@@ -115,10 +124,17 @@ Only the operator removes legacy `agy` after production cutover.
 immutable commits in `agy/check.nu`. CI verifies the raw diff, scoped tree and reverse application.
 `agy/build.nu` packages the patched `runner-base`; do not build `Containerfile` directly. CI runs
 `agy/hosted.nu` with synthetic credentials and disconnected runtime fixtures. The migration
-fixture seeds the pinned owned 2.1.0 image and restores its stopped app/Redis pair to fresh
-volumes before starting that same old digest through its normal entrypoint. Rollback uses the
-pre-upgrade catalog schema and verifies provisioning and Redis enforcement. On publishing refs,
-the separate GHCR job checks the saved image ID, pushes it without rebuilding and attests the digest.
+fixture seeds the pinned owned 2.1.0 image, restores its stopped app/Redis pair to fresh volumes
+and starts that same old digest through standalone Node. This checks data recovery only, not the
+old entrypoint, CLI verification or provisioning. On publishing refs, the separate GHCR job checks
+the saved image ID, pushes it without rebuilding and attests the digest.
+
+Before every release while 2.1.0 is the rollback target, a separate local recovery gate is
+mandatory. Using isolated disposable resources, synthetic data and credentials and no external
+network, restore a 2.1.0 app/Redis pair to fresh volumes. Start the owned 2.1.0 digest through its
+real entrypoint with the retained old CLI and its pre-upgrade catalog. CLI verification,
+provisioning and Redis enforcement must pass. Hosted CI does not cover this gate. A failure or a
+missing executable blocks the release.
 
 - Review Renovate changes. For an OmniRoute release, verify the stock digest's source attestation
   against the peeled release commit; update the stock fixture reference, source pin and scoped tree

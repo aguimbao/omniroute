@@ -148,7 +148,7 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..ddb4560071bcb728fc20a17f8e050372
 -    const spawnSpec = agySpawnSpec(this.options.agyPath, args, process.platform, process.env);
 +    const args = ["acp", "--disable-telemetry", "--include-default-customizations=false", "--agent", AGENT_NAME];
 +    if (port) args.push("--ide-mcp-port", String(port));
-+    else args.push("--settings", '{"useG1Credits":false}');
++    else args.unshift("--settings", '{"useG1Credits":false}');
 +    this.options.workDir = workspace;
 +    const spawnSpec = agySpawnSpec(this.options.agyPath, args, process.platform, process.env, workspace);
      const env = childEnv(process.env, {

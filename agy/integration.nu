@@ -193,12 +193,13 @@ def main [dir: string, stock: string] {
       open --raw $"($v).tar"
         | ^docker run --rm -i ...$COMMON --network none -v $"($volume):/app/data" --entrypoint tar $stock -C /app/data -xf -
     }
-    start rollback $app $cache $previous $redis $volumes.2 $volumes.3 $work
+    # The retired musl CLI is available only in the separate local entrypoint rehearsal.
+    start previous $app $cache $previous $redis $volumes.2 $volumes.3 $work
     check-count $cache 1
-    probe $app rollback
+    probe $app recovery
     check-count $cache 2
     stop $app $cache
-    print 'PASS fresh owned 2.1.0 rollback of pre-candidate application and Redis pair'
+    print 'PASS 2.1.0 standalone data recovery on fresh application and Redis volumes'
     null
   } catch {|err| $err })
 
