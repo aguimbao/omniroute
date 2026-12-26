@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 
 const phase = process.argv[2];
 const data = "/app/data";
@@ -7,6 +8,30 @@ const credential = data + "/synthetic-key";
 const connection = "conn1";
 const marker = "offline-candidate";
 const admin = process.env.OMNIROUTE_API_KEY;
+if (["seed", "candidate", "mock", "rollback", "recovery"].includes(phase)) {
+  const db = new DatabaseSync(data + "/storage.sqlite", { readOnly: true });
+  try {
+    const applied = db.prepare("SELECT 1 FROM _omniroute_migrations WHERE version = ?");
+    const upgraded = phase === "candidate" || phase === "mock";
+    for (const version of [
+      "20261115232030",
+      "20261116083713",
+      "20261117112335",
+      "20261203131002",
+      "20261206123426",
+      "20261216054543",
+      "20261216101551",
+      "20261216183000",
+      "20261217172717",
+      "20261219020800",
+      "20261219162617",
+      "20261221123643",
+    ])
+      assert.equal(Boolean(applied.get(version)), upgraded, version);
+  } finally {
+    db.close();
+  }
+}
 async function request(path, method = "GET", body, key = admin, expected = 200) {
   assert.ok(key);
   const headers = { authorization: "Bearer " + key, "content-type": "application/json" };
@@ -64,7 +89,10 @@ if (phase === "fixture") {
   );
 } else if (phase === "mock") {
   assert.ok(existsSync(data + "/db.json.migrated"));
-  assert.ok((await request("/api/settings")).blockedProviders.includes(marker));
+  const settings = await request("/api/settings");
+  assert.ok(settings.blockedProviders.includes(marker));
+  assert.equal(settings.fallbackStrategy, "fill-first");
+  assert.equal(settings.sessionAffinityTtlMs, 86400000);
   const { connections } = await request("/api/providers?provider=agy");
   const row = connections.find((c) => c.id === connection);
   assert.ok(
@@ -145,7 +173,14 @@ if (phase === "fixture") {
     key: "context_length",
     value: 8192,
   });
-  await request("/api/settings", "PATCH", { blockedProviders: ["offline-stock", "agy"] });
+  await request("/api/settings", "PATCH", {
+    blockedProviders: ["offline-stock", "agy"],
+    cliCompatProviders: ["github"],
+    hiddenSidebarItems: ["changelog"],
+    sidebarActivePreset: "minimal",
+    fallbackStrategy: "round-robin",
+    sessionAffinityTtlMs: 0,
+  });
   assert.ok((await request("/api/settings")).blockedProviders.includes("agy"));
   const { id, key } = await request("/api/keys", "POST", { name: "redis-ci" }, admin, 201);
   assert.ok(id && key);
@@ -153,16 +188,24 @@ if (phase === "fixture") {
   writeFileSync(credential, key, { flag: "wx", mode: 0o600 });
   await request("/api/v1/files", "GET", undefined, key);
 } else {
-  assert.ok(["candidate", "rollback"].includes(phase));
+  assert.ok(["candidate", "rollback", "recovery"].includes(phase));
   const settings = await request("/api/settings");
   assert.ok(!(settings.blockedProviders ?? []).includes(marker));
-  if (phase === "candidate") {
-    assert.ok(settings.blockedProviders.includes("offline-stock"));
+  assert.ok(settings.blockedProviders.includes("offline-stock"));
+  const { overrides } = await request("/api/model-capability-overrides");
+  assert.ok(
+    overrides.some(
+      (o) =>
+        o.target === "nvidia/offline-unmanaged" && o.key === "context_length" && o.value === 8192,
+    ),
+  );
+  if (phase === "recovery") {
+    assert.ok(settings.blockedProviders.includes("agy"));
+    assert.ok(!overrides.some((o) => o.target === "nara/glm-5.3-flash-free"));
+  } else {
     assert.ok(!settings.blockedProviders.includes("agy"));
     for (const id of ["auggie", "zcode"]) assert.ok(settings.blockedProviders.includes(id), id);
-    const { overrides } = await request("/api/model-capability-overrides");
     for (const [target, value] of [
-      ["nvidia/offline-unmanaged", 8192],
       ["nara/glm-5.3-flash-free", 256000],
       ["zylo-api/glm-5.3-flash", 1048576],
       ["zylo-api/kimi-k3.1-pro", 1048576],
@@ -185,10 +228,53 @@ if (phase === "fixture") {
     assert.equal(settings.leanCatalog, false);
     assert.equal(settings.modelVisibilityAllowlist.length, 5);
     assert.ok(settings.modelVisibilityAllowlist.includes("agy/gemini-4-hydrogen-low"));
+  }
+  if (phase === "candidate") {
+    for (const provider of ["agy", "antigravity"]) {
+      for (const action of [
+        "authorize",
+        "exchange",
+        "import-token",
+        "paste-credentials",
+        "import-export",
+      ]) {
+        const method = action === "authorize" ? "GET" : "POST";
+        const result = await request(
+          `/api/oauth/${provider}/${action}`,
+          method,
+          method === "GET" ? undefined : {},
+          admin,
+          409,
+        );
+        assert.match(result.error, /Use CLI sign-in/);
+      }
+    }
+    for (const action of ["apply-local", "import", "import-bulk"]) {
+      const result = await request(`/api/providers/agy-auth/${action}`, "POST", {}, admin, 409);
+      assert.match(result.error, /Use CLI sign-in/);
+    }
+    assert.equal(settings.sidebarActivePreset, "all");
+    assert.equal(settings.fallbackStrategy, "fill-first");
+    assert.equal(settings.sessionAffinityTtlMs, 86400000);
+    assert.deepEqual(settings.hiddenSidebarItems, []);
+    assert.deepEqual(settings.cliCompatProviders, ["github", "codex"]);
+    assert.equal(settings.radarEnabled, false);
+    const { flags } = await request("/api/settings/feature-flags");
+    for (const [key, value] of Object.entries({
+      DISABLE_CONTEXT_WINDOW_CHECKS: "true",
+      RADAR_ENABLED: "false",
+    })) {
+      const flag = flags.find((row) => row.key === key);
+      assert.equal(flag?.effectiveValue, value, key);
+      assert.equal(flag?.source, "env", key);
+    }
     await request("/api/settings", "PATCH", { blockedProviders: [marker] });
   } else {
-    assert.ok(settings.blockedProviders.includes("agy"));
-    assert.ok(settings.blockedProviders.includes("offline-stock"));
+    assert.equal(settings.sidebarActivePreset, "minimal");
+    assert.equal(settings.fallbackStrategy, "round-robin");
+    assert.equal(settings.sessionAffinityTtlMs, 0);
+    assert.deepEqual(settings.cliCompatProviders, ["github"]);
+    assert.deepEqual(settings.hiddenSidebarItems, ["changelog"]);
     assert.ok(!existsSync(data + "/agy-homes/default/agent.log"));
     assert.ok(!existsSync(data + "/db.json.migrated"));
   }
