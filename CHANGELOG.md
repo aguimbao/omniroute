@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.0](https://github.com/aguimbao/omniroute/compare/v2.1.0...v2.2.0) (2026-12-26)
+
+
+### Features
+
+* **router:** upgrade OmniRoute to 3.8.56 and add opt-in ACP quota checks ([#261](https://github.com/aguimbao/omniroute/issues/261)) ([d1fcf7e](https://github.com/aguimbao/omniroute/commit/d1fcf7e8c4325acefb8a18b03d556a8b65dca0fd))
+
 ## [2.1.0](https://github.com/aguimbao/omniroute/compare/v2.0.0...v2.1.0) (2026-12-21)
 
 
