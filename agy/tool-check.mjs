@@ -16,6 +16,7 @@ if (process.argv[1] === "/tmp/fake-agy.mjs") {
 async function agent() {
   const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
   const replies = new Map();
+  let model;
   let ids = 1000,
     cancel,
     appended;
@@ -29,6 +30,33 @@ async function agent() {
     const { sessionId } = req.params;
     cancel = Promise.withResolvers();
     const text = req.params.prompt.map((p) => p.text ?? "").join("\n");
+    if (process.argv.includes("--settings")) {
+      const settings = JSON.parse(process.argv[process.argv.indexOf("--settings") + 1]);
+      const bridge = !!(
+        process.env.AGY_BRIDGE_TOKEN ||
+        process.env.AGY_BRIDGE_CONTROL_PORT ||
+        process.argv.includes("--ide-mcp-port")
+      );
+      appendFileSync(
+        process.env.HOME + "/ping.log",
+        JSON.stringify({ model, text, settings, bridge }) + "\n",
+      );
+      send({
+        method: "session/update",
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "1" },
+          },
+        },
+      });
+      send({
+        id: req.id,
+        result: { stopReason: model.endsWith("medium") ? "cancelled" : "end_turn" },
+      });
+      return;
+    }
     const [, kind = "list", arg = ""] =
       [...text.matchAll(/@@(list|call|bypass|spoof):?(\S*)/g)].at(-1) ?? [];
     const [, execPath, server] = /exec '([^']+)' '([^']+)'/.exec(
@@ -119,8 +147,10 @@ async function agent() {
         id: m.id,
         result: { sessionId: "s1", models: { currentModelId: "m0" }, configOptions: [] },
       });
-    } else if (m.method === "session/set_model") send({ id: m.id, result: {} });
-    else if (m.method === "session/set_config_option")
+    } else if (m.method === "session/set_model") {
+      model = m.params.modelId;
+      send({ id: m.id, result: {} });
+    } else if (m.method === "session/set_config_option")
       send({ id: m.id, error: { code: -32601, message: "unsupported" } });
     else if (m.method === "session/prompt") prompt(m);
     else if (m.method === "session/cancel") cancel?.resolve();
@@ -290,6 +320,33 @@ const {setTimeout:delay}=require('node:timers/promises');
   ];
 
   const mode = process.env.MODE;
+  if (mode === "fixed")
+    checks.push([
+      "isolated quota turns: no bridge, credits off, cancellation, expiry and disposal",
+      null,
+      async () => {
+        const { pingAgyAccount } = await import("/src/open-sse/services/agyCliAcp.ts");
+        const home = "/tmp/accounts/aaaaaaaaaaaaaaaa";
+        const model = "gemini-helium-low";
+        assert.equal(await pingAgyAccount(home, model, Date.now()), false);
+        assert.equal(await pingAgyAccount(home, model, Date.now() + 15000), true);
+        assert.equal(await pingAgyAccount(home, "gemini-helium-medium", Date.now() + 15000), false);
+        assert.equal(agyProcessCount(), 0);
+        const entries = readFileSync(home + "/ping.log", "utf8")
+          .trim()
+          .split("\n")
+          .map(JSON.parse);
+        assert.deepEqual(
+          entries,
+          [model, "gemini-helium-medium"].map((model) => ({
+            model,
+            text: "Reply 1",
+            settings: { useG1Credits: false },
+            bridge: false,
+          })),
+        );
+      },
+    ]);
   if (mode === "fixed")
     checks.push([
       "literal system and user text, wrapper and native append, unchanged 429",

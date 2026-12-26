@@ -135,7 +135,7 @@ assert equal $result.exit_code 0 $result.stderr
 
 let removal_mock = '
 def "http get" [--headers: record, url: string] {
-    if ($url | str ends-with "/api/providers") { return {connections: [{id: "c1", provider: "stranger", isActive: true}]} }
+    if ($url | str ends-with "/api/providers") { return {total: 1, connections: [{id: "c1", provider: "stranger", isActive: true}]} }
     error make {msg: "unexpected read"}
 }
 def "http put" [--headers: record, --content-type: string, url: string, body?: record] { "put\n" | save --append $env.WRITE_LOG }
@@ -155,3 +155,121 @@ rm $env.WRITE_LOG
 '
 let removal = (^nu --no-config-file -c ("use std/assert" + (char nl) + $removal_mock + $removal_run + $removal_check) | complete)
 assert equal $removal.exit_code 0 $removal.stderr
+
+const policy_file = path self ../agy/policy.toml
+let candidate = (validate-catalog ($actual | merge (open $policy_file)))
+for bad in [{featureFlags: {RADAR_ENABLED: 'false'}} {featureFlags: {UNSUPPORTED: true}}] {
+    assert error { validate-catalog ($fixture_catalog | merge $bad) }
+}
+for bad in [
+    {sidebarActivePreset: custom} {cliCompatProviders: [other]} {codexAutoPing: scheduled}
+    {agyPingHomes: default} {agyPingHomes: []} {agyPingHomes: [default]}
+    {agyPingHomes: [aaaaaaaaaaaaaaaa aaaaaaaaaaaaaaaa]}
+    {fallbackStrategy: random} {sessionAffinityTtlMs: 86400001} {sessionAffinityTtlMs: 86400000.0}
+    {sessionAffinityTtlMs: '86400000'}
+] { assert error { validate-catalog ($candidate | update settings ($candidate.settings | merge $bad)) } }
+const entrypoint = path self ../entrypoint.nu
+let env_setup = (open --raw $entrypoint | split row '  let flags = ' | last | split row '  with-env {PROVISION_CATALOG:' | first)
+$env.PROVISION_CATALOG = ($candidate | to json -r)
+^nu --no-config-file -c ('use std/assert; let catalog = ($env.PROVISION_CATALOG | from json); let flags = ' + $env_setup + '
+    assert equal $env.DISABLE_CONTEXT_WINDOW_CHECKS "true"
+    assert equal $env.RADAR_ENABLED "false"
+    assert equal $env.CLI_COMPAT_CODEX "1"
+    assert equal $env.OMNIROUTE_AGY_PING_HOMES "aaaaaaaaaaaaaaaa"
+')
+let policy_mock = '
+def "http get" [--headers: record, url: string] {
+    if $url == "fixture/api/settings/feature-flags" { return {flags: $env.FLAGS} }
+    assert equal $url "fixture/api/settings"
+    $env.CURRENT
+}
+def --env "http put" [--headers: record, --content-type: string, url: string, body: record] {
+    assert equal $url "fixture/api/settings/feature-flags"
+    assert equal $body {key: RADAR_ENABLED, value: "false"}
+    $env.FLAGS = ($env.FLAGS | each {|f| if $f.key == $body.key { $f | update effectiveValue $body.value } else { $f } })
+    $env.PUTS += 1
+    $env.FLAGS | where key == RADAR_ENABLED | first
+}
+def --env "http patch" [--headers: record, --content-type: string, url: string, body: record] {
+    assert equal $url "fixture/api/settings"
+    assert equal $body.expectedRevision $env.CURRENT.settingsRevision
+    assert (($body | columns | any {|k| $k in [unmanaged password providerStrategies antigravityAutoPing]}) == false)
+    for key in [fallbackStrategy sessionAffinityTtlMs] {
+        assert equal ($key in $body) (($env.CURRENT | get $key) != ($env.PROVISION_CATALOG | from json | get settings | get $key))
+    }
+    if $env.FAIL == "conflict" { error make {msg: "409"} }
+    if $env.FAIL == "ignored" { return {ignoredKeys: [cliCompatProviders]} }
+    $env.WRITES += 1
+    $env.CURRENT = ($env.CURRENT | merge ($body | reject expectedRevision) | update settingsRevision ($body.expectedRevision + 1))
+    if $env.FAIL == "drift" { $env.CURRENT.sessionAffinityTtlMs = 0 }
+    $env.CURRENT
+}
+'
+let policy_check = '
+let rows = [
+    {id: first, provider: codex, authType: oauth, isActive: true, apiKey: "masked"}
+    {id: second, provider: codex, authType: oauth, isActive: false}
+    {id: other, provider: codex, authType: access_token, isActive: true}
+    {id: google, provider: agy, authType: oauth, isActive: true, providerSpecificData: {transport: acp}}
+]
+check-connections $rows
+assert error { check-connections ($rows | append $rows.0) }
+assert error { check-connections ($rows | update 3.providerSpecificData.transport http) }
+assert error { check-connections ($rows | append ($rows.3 | update id another)) }
+let duplicate = {provider: x, name: auto, authType: apikey}
+assert error { find-auto [$duplicate $duplicate] x auto }
+$env.CURRENT = {
+    settingsRevision: 42, unmanaged: keep, password: "masked", radarEnabled: false
+    fallbackStrategy: round-robin, sessionAffinityTtlMs: 0, providerStrategies: {other: {strategy: random}}
+    cliCompatProviders: [github claude], codexAutoPing: {connections: {first: false, removed: false}}
+    hiddenSidebarItems: [foo], hiddenSidebarSections: [bar], sidebarItemOrder: {bar: [foo]}, blockedProviders: [old agy]
+}
+$env.FLAGS = ({OMNIROUTE_EMERGENCY_FALLBACK: false, MODELS_CATALOG_PREFIX_MODE: canonical, OMNIROUTE_DISABLE_THINKING_LEVEL_VARIANTS: true} | merge $catalog.featureFlags | items {|k, v|
+    {key: $k, type: (if $k == "MODELS_CATALOG_PREFIX_MODE" { "enum" } else { "boolean" }), envOnly: false, requiresRestart: false, source: (if $k == "RADAR_ENABLED" { "db" } else { "env" }), effectiveValue: (if $k == "RADAR_ENABLED" { "true" } else { $v | into string })}
+})
+$env.FAIL = ""
+$env.PUTS = 0
+$env.WRITES = 0
+for pass in 1..2 {
+    check-flags fixture {} --apply
+    check-flags fixture {}
+    reconcile-settings fixture {} $rows [new] [agy] true
+    assert equal $env.PUTS 1
+    assert equal $env.WRITES 1
+    assert equal $env.CURRENT.settingsRevision 43
+    assert equal $env.CURRENT.fallbackStrategy fill-first
+    assert equal $env.CURRENT.sessionAffinityTtlMs 86400000
+    assert equal $env.CURRENT.providerStrategies {other: {strategy: random}}
+    assert equal $env.CURRENT.cliCompatProviders [github claude codex]
+    assert equal $env.CURRENT.codexAutoPing.connections {first: true, removed: false, second: true}
+    assert equal $env.CURRENT.hiddenSidebarItems []
+    assert equal $env.CURRENT.sidebarItemOrder {}
+    assert equal $env.CURRENT.sidebarActivePreset all
+    assert equal $env.CURRENT.blockedProviders [old new]
+    assert equal ($env.CURRENT.modelVisibilityAllowlist | length) 40
+}
+let added = ($rows | append ($rows.0 | update id future))
+reconcile-settings fixture {} $added [new] [agy] true
+assert $env.CURRENT.codexAutoPing.connections.future
+assert equal $env.WRITES 2
+$env.CURRENT.cliCompatProviders = [github]
+for fail in [conflict ignored drift] {
+    $env.FAIL = $fail
+    assert error { reconcile-settings fixture {} $added [new] [agy] true }
+}
+let empty = ($env.CURRENT | update codexAutoPing {connections: {}} | reject cliCompatProviders)
+$env.CURRENT = $empty
+$env.FAIL = ""
+reconcile-settings fixture {} [] [new] [agy] true
+assert equal $env.CURRENT.cliCompatProviders [codex]
+assert equal $env.CURRENT.codexAutoPing {connections: {}}
+$env.CURRENT.cliCompatProviders = [github]
+reconcile-settings fixture {} $rows [new] [agy] true
+assert equal $env.CURRENT.cliCompatProviders [github codex]
+assert equal $env.CURRENT.codexAutoPing.connections {first: true, second: true}
+$env.FLAGS = ($env.FLAGS | where key != DISABLE_CONTEXT_WINDOW_CHECKS)
+assert error { check-flags fixture {} --apply }
+'
+let policy_defs = ($definitions | str replace 'def check-flags' 'def --env check-flags' | str replace 'def reconcile-settings' 'def --env reconcile-settings')
+let policy = (^nu --no-config-file -c ('use std/assert' + (char nl) + $policy_mock + $policy_defs + $policy_check) | complete)
+assert equal $policy.exit_code 0 $policy.stderr

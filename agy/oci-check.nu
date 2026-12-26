@@ -22,7 +22,7 @@ def main [source: string, executable: string] {
     let upstream = ($src | path join open-sse)
     let fixture = ($work | path join src open-sse)
     let files = {
-      services: [agyAcpConnection agyAgentText agyCliAcp agyCliLogin agyCliPlatform agyCliProtocol agyMcpBridge agyPromptRender agyTransport antigravityIdentity antigravity429Engine]
+      services: [agyAcpConnection agyAgentText agyCliAcp agyCliLogin agyCliModels antigravityQuotaFamily agyCliPlatform agyCliProtocol agyMcpBridge agyPromptRender agyTransport antigravityIdentity antigravity429Engine]
       'services/usage': [agyCli antigravityWeeklyQuota quota scalars]
       config: [antigravityUpstream]
       'vendor/agy-cli': [toolSchema]
@@ -43,6 +43,7 @@ def main [source: string, executable: string] {
       cp ($HERE | path join $name) ($work | path join src)
     }
 
+    'export function createAntigravityCliFetch() { throw Error("HTTP disabled") }' | save --raw ($fixture | path join utils antigravityGoFetch.ts)
     'export function getAntigravityContentHeaders() { throw Error("HTTP disabled") }' | save --raw ($fixture | path join services antigravityHeaders.ts)
     'export function buildErrorBody(status,message) { return {error:{status,message}} }' | save --raw ($fixture | path join utils error.ts)
     'export const ANTIGRAVITY_DEFAULT_SYSTEM="default"' | save --raw ($fixture | path join config constants.ts)

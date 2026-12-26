@@ -27,17 +27,20 @@ def start [mode: string, app: string, cache: string, stock: string, redis: strin
 
   let args = [--init --network $"container:($cache)" --name $app --stop-timeout 40 -v $"($av):/app/data" -e REDIS_URL=redis://127.0.0.1:6379 -e OMNIROUTE_RESTORE_CONNECTIONS=false]
   let mode_args = (match $mode {
-    'stock' | 'rollback' => [--env-file app.env --entrypoint node $stock dev/run-standalone.mjs]
-    'entrypoint' => [-e OMNIROUTE_CATALOG=/app/catalog.toml -v $"($env.PWD)/catalog.toml:/app/catalog.toml:ro" -v $"($work)/cache:/cache:ro" -v $"($env.PWD)/fnox.toml:/app/fnox.toml:ro" acp-check:local]
+    'previous' => [--env-file app.env --entrypoint node $stock dev/run-standalone.mjs]
+    'entrypoint' | 'rollback' => {
+      let image = (if $mode == 'rollback' { $stock } else { 'acp-check:local' })
+      [-e OMNIROUTE_CATALOG=/app/catalog.toml -v $"($env.PWD)/($mode).toml:/app/catalog.toml:ro" -v $"($work)/cache:/cache:ro" -v $"($env.PWD)/fnox.toml:/app/fnox.toml:ro" $image]
+    }
     'mock' => [--env-file app.env -v $"($HERE)/tool-check.mjs:/tmp/fake-agy.mjs:ro" -e AGY_PATH=/tmp/fake-agy.mjs --entrypoint node acp-check:local dev/run-standalone.mjs]
     _ => { error make {msg: $"Unknown integration mode: ($mode)"} }
   })
   ^docker run -d ...$COMMON ...$args ...$mode_args out> /dev/null
-  for i in 1..120 {
+  for i in 1..300 {
     if (^docker inspect -f '{{.State.Running}}' $app | str trim) != 'true' {
       error make {msg: $"($mode) app stopped before becoming healthy"}
     }
-    if $mode == 'entrypoint' {
+    if $mode in ['entrypoint' 'rollback'] {
       let provision = (^docker exec $app node -e 'const { existsSync } = require("node:fs"); console.log(existsSync("/tmp/provision.failed") ? "failed" : existsSync("/tmp/provision.done") ? "done" : "waiting");' | str trim)
       if $provision == 'failed' { error make {msg: 'Provisioning failed'} }
       if $provision != 'done' { sleep 1sec; continue }
@@ -100,7 +103,7 @@ def main [dir: string, stock: string] {
     error make {msg: 'Numeric GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT are required'}
   }
   if $stock !~ '^docker\.io/cheaperinference/omniroute:[^\s@]+@sha256:[a-f0-9]{64}$' {
-    error make {msg: 'Expected a digest-pinned stock rollback image'}
+    error make {msg: 'Expected a digest-pinned stock fixture image'}
   }
   let work = ($dir | path expand --strict)
   let redis_pins = (open $PITCHFORK | get daemons | select omniroute-redis omniroute-test-redis | values
@@ -112,6 +115,8 @@ def main [dir: string, stock: string] {
   let redis = $redis_pins.0
   ^docker pull $redis out> /dev/null
   ^docker pull $stock out> /dev/null
+  let previous = 'ghcr.io/aguimbao/omniroute:2.1.0@sha256:1a6dd4228dcb09f2e69d7237a80fdc24d2417a40ea12205376af0ecca240aad5'
+  ^docker pull $previous out> /dev/null
 
   let app = $"acp-($run)-($attempt)-app"
   let cache = $"acp-($run)-($attempt)-cache"
@@ -131,17 +136,19 @@ def main [dir: string, stock: string] {
       profiles: { omniroute: { secrets: ($credentials | items {|name, value| { $name: { default: $value } }} | into record) } }
     } | to toml | save --raw fnox.toml
     # Exercise the mounted override independently of the release-time provider selection.
-    {
+    let selection = {
       version: 1, combos: [], deactivate: []
-      providers: [{id: agy} {id: codex} {id: nara} {id: zylo-api}]
+      providers: [{id: agy} {id: codex, oauth: codex} {id: nara} {id: zylo-api}]
       models: {
         agy: {'gemini-4-hydrogen-low': {}}
         codex: {'gpt-6.2-sol': {output: 128000}}
         nara: {'glm-5.3-flash-free': {context: 256000}}
         zylo-api: {'glm-5.3-flash': {context: 1048576}, 'kimi-k3.1-pro': {context: 1048576}}
       }
-    } | to toml | save --raw catalog.toml
-    ^chmod 0444 fnox.toml catalog.toml
+    }
+    $selection | to toml | save --raw rollback.toml
+    $selection | merge (open ($HERE | path join policy.toml)) | to toml | save --raw entrypoint.toml
+    ^chmod 0444 fnox.toml rollback.toml entrypoint.toml
     let packaged = (^docker run --rm ...$COMMON --network none --entrypoint sha256sum acp-check:local /opt/catalog.toml | split row ' ' | first)
     if $packaged != (open --raw ($HERE | path join ../runtime/catalog.toml) | hash sha256) {
       error make {msg: 'Packaged catalog does not match the release snapshot'}
@@ -154,7 +161,7 @@ def main [dir: string, stock: string] {
     }
     let av = $volumes.0
     let rv = $volumes.1
-    start stock $app $cache $stock $redis $av $rv $work
+    start previous $app $cache $previous $redis $av $rv $work
     ^docker exec $cache redis-server --version
     probe $app seed
     check-count $cache 1
@@ -186,12 +193,12 @@ def main [dir: string, stock: string] {
       open --raw $"($v).tar"
         | ^docker run --rm -i ...$COMMON --network none -v $"($volume):/app/data" --entrypoint tar $stock -C /app/data -xf -
     }
-    start rollback $app $cache $stock $redis $volumes.2 $volumes.3 $work
+    start rollback $app $cache $previous $redis $volumes.2 $volumes.3 $work
     check-count $cache 1
     probe $app rollback
     check-count $cache 2
     stop $app $cache
-    print 'PASS fresh stock rollback of pre-candidate application and Redis pair'
+    print 'PASS fresh owned 2.1.0 rollback of pre-candidate application and Redis pair'
     null
   } catch {|err| $err })
 

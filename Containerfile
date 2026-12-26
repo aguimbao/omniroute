@@ -32,8 +32,8 @@ WORKDIR /app
 RUN --mount=type=cache,target=/home/node/.cache/mise,uid=1000,gid=1000 \
     mise install && mise reshim
 
-# Stock rollback reference only; build with agy/build.nu.
-# FROM docker.io/cheaperinference/omniroute:3.8.55@sha256:92329fb56a0bc7f938e6919e53c678f925e88f6f2933de96b8a36373104d1ac1
+# Stock volume and archive helper only; build with agy/build.nu.
+# FROM docker.io/cheaperinference/omniroute:3.8.56@sha256:8ec985a2da33731839d8c19810cc19736aee9907ef3869800e167918c090aded
 FROM localhost/omniroute-acp-base:local
 
 USER 0:0

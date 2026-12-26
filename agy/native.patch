@@ -20,7 +20,7 @@ index 1983164..0bed937 100644
 
  /**
 diff --git a/open-sse/handlers/chatCore.ts b/open-sse/handlers/chatCore.ts
-index 19e3ac8..2d9ebd2 100644
+index 30c43a3c8853033421732ef2dde10ba5b619d870..0156ebf7687dd1ea423777e7ee2bdb176b8154a3 100644
 --- a/open-sse/handlers/chatCore.ts
 +++ b/open-sse/handlers/chatCore.ts
 @@ -4,6 +4,7 @@ import type {
@@ -31,7 +31,7 @@ index 19e3ac8..2d9ebd2 100644
  import { isAntigravityRequestRefusal } from "../services/antigravity429Guard.ts";
  import { enforceResponsesToolHistory } from "../translator/helpers/responsesToolHistory.ts";
  import {
-@@ -1084,7 +1085,12 @@ async function handleChatCoreInner({
+@@ -1329,7 +1330,13 @@ async function handleChatCoreInner({
    // One upstream Antigravity session per conversation (prompt-cache scope); the
    // non-streaming server-tool follow-up leg must reuse it, or it falls back to the
    // account-wide session and evicts parallel conversations' caches.
@@ -39,14 +39,15 @@ index 19e3ac8..2d9ebd2 100644
 +  const agyAcp = (provider === "antigravity" || provider === "agy") && resolveAgyTransport(credentials) === "acp";
 +  const openCodeSession = agyAcp
 +    ? getHeaderValueCaseInsensitive(clientRawRequest?.headers, "x-opencode-session-id") : null;
-+  const antigravitySessionKey = openCodeSession
-+    ? JSON.stringify(["opencode", apiKeyInfo?.id ?? null, openCodeSession])
-+    : conversationId || sessionAffinityKey || (agyAcp ? traceId : null);
++  const antigravitySessionKey = agyAcp
++    ? JSON.stringify([openCodeSession ? "opencode" : "agy", apiKeyInfo?.id ?? null,
++        openCodeSession || conversationId || sessionAffinityKey || traceId])
++    : conversationId || sessionAffinityKey || null;
    const reasoningCacheScope = buildReasoningCacheScope(
      apiKeyInfo?.id,
      reasoningReplaySessionKey ? String(reasoningReplaySessionKey) : null
 diff --git a/open-sse/services/agyCliAcp.ts b/open-sse/services/agyCliAcp.ts
-index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e86301afe6f02 100644
+index 601d1da3ba2c52c0c99113827b450758052c7a34..ddb4560071bcb728fc20a17f8e050372da418f15 100644
 --- a/open-sse/services/agyCliAcp.ts
 +++ b/open-sse/services/agyCliAcp.ts
 @@ -25,11 +25,7 @@
@@ -78,6 +79,15 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e8630
    type PromptPart,
  } from "./agyCliProtocol.ts";
  import {
+@@ -82,7 +76,7 @@ import {
+   renderInitialPromptParts,
+   type AgyMessage,
+ } from "./agyPromptRender.ts";
+-import { agySpawnSpec, childEnv, windowsTreeKill } from "./agyCliPlatform.ts";
++import { agySpawnSpec, childEnv, findAgyBinary, inAccount, windowsTreeKill } from "./agyCliPlatform.ts";
+ import {
+   BridgeToolCatalog,
+   closeControlServer,
 @@ -266,6 +260,7 @@ export class AgyAcpProcess implements BridgePeer {
    private accountTier: AgyAccountTier | null = null;
    private supportsImages = false;
@@ -86,7 +96,15 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e8630
    private systemAppendSupported = false;
    private resumeSupported = false;
    private hasSentFirstTurn = false;
-@@ -315,6 +310,10 @@ export class AgyAcpProcess implements BridgePeer {
+@@ -307,6 +302,7 @@ export class AgyAcpProcess implements BridgePeer {
+       agyPath: string;
+       workDir: string;
+       tools: BridgeTool[];
++      quotaPing?: boolean;
+       model?: string | null;
+       effort?: string | null;
+     },
+@@ -315,6 +311,10 @@ export class AgyAcpProcess implements BridgePeer {
      this.catalog = new BridgeToolCatalog(options.tools, fitBridgeTools);
    }
 
@@ -97,7 +115,7 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e8630
    get isDisposed(): boolean {
      return this.disposed;
    }
-@@ -359,6 +358,10 @@ export class AgyAcpProcess implements BridgePeer {
+@@ -359,6 +359,10 @@ export class AgyAcpProcess implements BridgePeer {
     * client gets.
     */
    acceptMcpCall(message: { name: string; arguments: unknown }, socket: net.Socket): void {
@@ -108,24 +126,41 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e8630
      const handler = this.toolHandler;
      const turn = this.turn;
      if (!handler) {
-@@ -448,11 +451,12 @@ export class AgyAcpProcess implements BridgePeer {
+@@ -420,9 +424,9 @@ export class AgyAcpProcess implements BridgePeer {
+   }
+
+   private async spawnAndHandshake(): Promise<void> {
+-    const port = await ensureControlServer();
+-    registerBridgePeer(this);
+-    const binDir = await ensureShimDir();
++    const port = this.options.quotaPing ? 0 : await ensureControlServer();
++    if (port) registerBridgePeer(this);
++    const binDir = port ? await ensureShimDir() : "";
+
+     // A workspace of its own per process: the agent definition and agy's log go
+     // here, so a proxied request never writes into the operator's project.
+@@ -448,13 +452,14 @@ export class AgyAcpProcess implements BridgePeer {
     * `null`, which its overloads reject.
     */
    private spawnChild(port: number, binDir: string, workspace: string): ChildProcess {
 -    const args = ["acp", "--agent", AGENT_NAME, "--ide-mcp-port", String(port)];
 -    if (this.options.workDir) args.push("--add-dir", this.options.workDir);
 -    const spawnSpec = agySpawnSpec(this.options.agyPath, args, process.platform, process.env);
-+    const args = ["acp", "--disable-telemetry", "--include-default-customizations=false", "--agent", AGENT_NAME, "--ide-mcp-port", String(port)];
++    const args = ["acp", "--disable-telemetry", "--include-default-customizations=false", "--agent", AGENT_NAME];
++    if (port) args.push("--ide-mcp-port", String(port));
++    else args.push("--settings", '{"useG1Credits":false}');
 +    this.options.workDir = workspace;
 +    const spawnSpec = agySpawnSpec(this.options.agyPath, args, process.platform, process.env, workspace);
      const env = childEnv(process.env, {
 -      PATH: `${binDir}${path.delimiter}${process.env.PATH || ""}`,
-+      PATH: binDir,
+-      AGY_BRIDGE_CONTROL_PORT: String(port),
+-      AGY_BRIDGE_TOKEN: this.token,
 +      TMPDIR: workspace,
-       AGY_BRIDGE_CONTROL_PORT: String(port),
-       AGY_BRIDGE_TOKEN: this.token,
++      ...(port ? { PATH: binDir, AGY_BRIDGE_CONTROL_PORT: String(port), AGY_BRIDGE_TOKEN: this.token } : { PATH: "" }),
      });
-@@ -604,10 +608,11 @@ export class AgyAcpProcess implements BridgePeer {
+
+     let child: ChildProcess;
+@@ -604,10 +609,11 @@ export class AgyAcpProcess implements BridgePeer {
    private async ensureSession(instructions: string): Promise<void> {
      if (this.sessionId) return;
 
@@ -138,7 +173,7 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e8630
        : {};
 
      const session = await this.request(
-@@ -802,19 +807,22 @@ export class AgyAcpProcess implements BridgePeer {
+@@ -802,19 +808,22 @@ export class AgyAcpProcess implements BridgePeer {
          true
        );
 
@@ -168,7 +203,7 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e8630
          await this.catalog.updateTools(input.tools);
        }
        // The abort listener is bound with the turn, so an abort that landed
-@@ -825,11 +833,11 @@ export class AgyAcpProcess implements BridgePeer {
+@@ -825,11 +834,11 @@ export class AgyAcpProcess implements BridgePeer {
        return await this.runTurn(input, {
          turn: this.startTurn(input),
          parts: this.turnParts(input, instructions),
@@ -181,7 +216,7 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e8630
      }
    }
 
-@@ -839,7 +847,6 @@ export class AgyAcpProcess implements BridgePeer {
+@@ -839,7 +848,6 @@ export class AgyAcpProcess implements BridgePeer {
      ctx: {
        turn: TurnState;
        parts: PromptPart[];
@@ -189,7 +224,7 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e8630
        preCompacted: boolean;
      }
    ): Promise<AgyTurnResult> {
-@@ -865,14 +872,13 @@ export class AgyAcpProcess implements BridgePeer {
+@@ -865,14 +873,13 @@ export class AgyAcpProcess implements BridgePeer {
        input.signal?.removeEventListener("abort", abort);
        this.turn = null;
        this.toolHandler = null;
@@ -205,7 +240,7 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e8630
      result: JsonRecord | null
    ): AgyTurnResult {
      const { turn, preCompacted } = ctx;
-@@ -896,7 +902,7 @@ export class AgyAcpProcess implements BridgePeer {
+@@ -896,7 +903,7 @@ export class AgyAcpProcess implements BridgePeer {
      // narration that goes with the call.
      if (turn.handoffRequested) return this.turnResult(turn, text, "tool_use", preCompacted);
      if (ended.failed) {
@@ -214,7 +249,7 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e8630
      }
      if (turn.cancelRequested) return this.turnResult(turn, "", "cancelled", preCompacted);
      return this.turnResult(turn, text, stopReason, preCompacted);
-@@ -977,19 +983,11 @@ export class AgyAcpProcess implements BridgePeer {
+@@ -977,19 +984,11 @@ export class AgyAcpProcess implements BridgePeer {
        handoffRequested: false,
      };
      this.turn = turn;
@@ -235,7 +270,7 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e8630
      if (this.instructionsInSession || !instructions || this.hasSentFirstTurn) return parts;
      return firstTurnParts(parts, instructions);
    }
-@@ -1036,9 +1034,9 @@ export class AgyAcpProcess implements BridgePeer {
+@@ -1036,9 +1035,9 @@ export class AgyAcpProcess implements BridgePeer {
     * A session that has been sent nothing continues anything: it is about to be
     * opened with whatever the first request carries.
     */
@@ -247,7 +282,7 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e8630
    }
 
    /**
-@@ -1132,7 +1130,6 @@ export class AgyAcpProcess implements BridgePeer {
+@@ -1132,7 +1131,6 @@ export class AgyAcpProcess implements BridgePeer {
 
    /** Restart the idle timer; the pool drops a process nobody is using. */
    private touch(): void {
@@ -255,7 +290,7 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e8630
      const idleMs = configured("AGY_BRIDGE_IDLE_MS", DEFAULT_IDLE_MS);
      this.idleTimer = setTimeout(() => this.dispose("agy bridge: idle"), idleMs);
      this.idleTimer.unref?.();
-@@ -1238,20 +1235,7 @@ export async function runAgyPrompt(request: AgyPromptRequest): Promise<AgyTurnRe
+@@ -1238,20 +1236,7 @@ export async function runAgyPrompt(request: AgyPromptRequest): Promise<AgyTurnRe
      model: request.model,
    });
 
@@ -277,7 +312,7 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e8630
    return instance.prompt(request);
  }
 
-@@ -1278,8 +1262,10 @@ function requiredAgyPath(request: AgyPromptRequest): string {
+@@ -1278,8 +1263,10 @@ function requiredAgyPath(request: AgyPromptRequest): string {
  function reuseInstance(key: string, request: AgyPromptRequest): AgyAcpProcess | undefined {
    const instance = processes.get(key);
    if (!instance) return undefined;
@@ -289,7 +324,7 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e8630
      instance.dispose("agy bridge: conversation diverged");
      processes.delete(key);
      return undefined;
-@@ -1290,6 +1276,7 @@ function reuseInstance(key: string, request: AgyPromptRequest): AgyAcpProcess |
+@@ -1290,6 +1277,7 @@ function reuseInstance(key: string, request: AgyPromptRequest): AgyAcpProcess |
  /** Pool a fresh process for `key`, replacing a dead entry in place. */
  function createInstance(key: string, request: AgyPromptRequest, agyPath: string): AgyAcpProcess {
    processes.get(key)?.dispose("agy bridge: replaced");
@@ -297,9 +332,29 @@ index 601d1da3ba2c52c0c99113827b450758052c7a34..6fb7215d93aa53dac9bf72c2568e8630
    const instance = new AgyAcpProcess(
      key,
      {
-@@ -1308,12 +1295,11 @@ function createInstance(key: string, request: AgyPromptRequest, agyPath: string)
+@@ -1307,13 +1295,31 @@ function createInstance(key: string, request: AgyPromptRequest, agyPath: string)
+   return instance;
  }
 
++export async function pingAgyAccount(home: string, model: string, until: number): Promise<boolean> {
++  const agyPath = findAgyBinary(process.env, home);
++  const remaining = Math.min(30_000, until - Date.now());
++  if (!agyPath || remaining <= 0 || processes.size >= configured("AGY_BRIDGE_MAX_PROCS", DEFAULT_MAX_PROCS)) return false;
++  const key = crypto.randomUUID();
++  const proc = new AgyAcpProcess(key, { agyPath, workDir: home, tools: [], model, quotaPing: true },
++    () => { processes.delete(key); });
++  processes.set(key, proc);
++  try {
++    const signal = AbortSignal.timeout(remaining);
++    const reply = await inAccount(home, () => proc.prompt({
++      parts: [{ type: "text", text: "Reply 1" }], signal,
++    }));
++    return !signal.aborted && reply.stopReason === "end_turn" && !!reply.text.trim() && !reply.toolCalls.length && !proc.denied;
++  } finally {
++    proc.dispose("quota check complete");
++  }
++}
++
  /** Bound the pool: the oldest idle process goes rather than growing without limit. */
 -function evictUnderPressure(key: string): void {
 -  if (processes.size <= configured("AGY_BRIDGE_MAX_PROCS", DEFAULT_MAX_PROCS)) return;
@@ -483,19 +538,155 @@ index 2d85867dae80287772066289cf6a2c5df4b1be7f..d72f6ec2d558bb6ab8b54ba8cd033dbd
  }
 
  function shellQuote(value: string): string {
+diff --git a/open-sse/services/agyCliModels.ts b/open-sse/services/agyCliModels.ts
+index e7882851e42a88166911b80e89391884e45a4f69..73553abd50415ef590b9ef1243d07211fa8452c4 100644
+--- a/open-sse/services/agyCliModels.ts
++++ b/open-sse/services/agyCliModels.ts
+@@ -15,7 +15,8 @@
+ import os from "node:os";
+
+ import { findAgyBinary, agyHomeOf, inAccount } from "./agyCliPlatform.ts";
+-import { spawnAgyUsage } from "./usage/agyCli.ts";
++import { getAntigravityQuotaFamily } from "./antigravityQuotaFamily.ts";
++import { agyPingUntil, getAgyCliUsage, spawnAgyUsage } from "./usage/agyCli.ts";
+
+ type JsonRecord = Record<string, unknown>;
+
+@@ -116,3 +117,57 @@ export function clearAgyModelCache(connectionId?: string): void {
+ export function toDiscoveryModels(models: AgyModelEntry[]): JsonRecord[] {
+   return models.map((model) => ({ id: model.id, name: model.name }));
+ }
++
++type PingAccount = {
++  id: string;
++  provider: string;
++  isActive: boolean;
++  authType: string;
++  providerSpecificData?: JsonRecord;
++};
++
++/** Called from a minute tick; no timer, credentials or inference authority of its own. */
++export function createAgyPingCheck() {
++  let running = false;
++  let next = 0;
++  return async (
++    accounts: PingAccount[],
++    selected: readonly string[],
++    options: Pick<ReadAgyModelsOptions, "now" | "binary" | "run"> = {}
++  ) => {
++    const now = options.now ?? Date.now;
++    const started = now();
++    const due: { id: string; home: string; model: string; until: number }[] = [];
++    if (running || started < next) return due;
++    running = true;
++    next = started + 300_000;
++    try {
++      const active = accounts.filter((c) => c.isActive === true && ["agy", "antigravity"].includes(c.provider));
++      const homes = new Set<string>();
++      const ids = new Set<string>();
++      for (const c of active) {
++        const home = agyHomeOf(c);
++        if (!home || homes.has(home) || !c.id || ids.has(c.id) || c.authType !== "oauth" ||
++            c.providerSpecificData?.transport !== "acp") throw Error("Ambiguous ACP ping account");
++        ids.add(c.id);
++        homes.add(home);
++      }
++      const models = selected.filter((id) => /^gemini-[a-z0-9.-]+$/.test(id) && getAntigravityQuotaFamily(id) === "gemini");
++      if (!models.length) return due;
++      for (const c of active) {
++        const usage = await getAgyCliUsage(c, options);
++        const until = usage[agyPingUntil];
++        if (!until || until <= now()) continue;
++        const catalog = await readAgyCliModels({
++          ...options, connectionId: c.id, providerSpecificData: c.providerSpecificData, forceRefresh: true,
++        });
++        const model = models.find((id) => catalog.models.some((m) => m.id === id));
++        if (model) due.push({ id: c.id, home: agyHomeOf(c)!, model, until });
++      }
++      const finished = now();
++      return finished < next ? due.filter((item) => item.until > finished) : [];
++    } finally {
++      running = false;
++    }
++  };
++}
 diff --git a/open-sse/services/usage/agyCli.ts b/open-sse/services/usage/agyCli.ts
-index a7faaf0..8b471cf 100644
+index a7faaf0c8094f15ea800263d61efb0ddd35b8d1c..379d7c490e8ff05e4661220351ffd54c99c8152c 100644
 --- a/open-sse/services/usage/agyCli.ts
 +++ b/open-sse/services/usage/agyCli.ts
-@@ -342,6 +342,7 @@ export async function readAgyUsage(
+@@ -40,8 +40,11 @@ const DEFAULT_TIMEOUT_MS = 45_000;
+ const MAX_OUTPUT_BYTES = 1_000_000;
+ const VERSION_CACHE_MS = 6 * 60 * 60 * 1000;
+
++export const agyPingUntil = Symbol("agyPingUntil");
++
+ /** A quota reading as the provider-limits cache expects it. */
+ export type AgyCliUsage = {
++  [agyPingUntil]?: number;
+   plan: string;
+   quotaGroups: AntigravityQuotaSummary["groups"];
+   quotas: AntigravityQuotaSummary["quotas"];
+@@ -287,6 +290,44 @@ export function adaptAgyUsageGroups(groups: unknown[]): unknown[] {
+   });
+ }
+
++/** Evaluate one fresh CLI response, never the rounded dashboard or a cached snapshot. */
++export function isAgyGeminiPingDue(raw: string, now = Date.now()): boolean {
++  return geminiPingDeadline(raw, now) > now;
++}
++
++function geminiPingDeadline(raw: string, now: number): number {
++  let report: JsonRecord | null;
++  try {
++    report = recordOf(JSON.parse(raw));
++  } catch {
++    return 0;
++  }
++  const command = recordOf(report?.command);
++  const groups = recordOf(command?.data)?.groups;
++  if (report?.status !== "SUCCESS" || command?.name !== "usage" || !Array.isArray(groups)) return 0;
++  const gemini = groups.filter((group) => recordOf(group)?.name === "Gemini Models");
++  const buckets = recordOf(gemini[0])?.buckets;
++  if (gemini.length !== 1 || !Array.isArray(buckets) || buckets.length !== 2) return 0;
++
++  let full = false;
++  let until = Infinity;
++  for (const window of ["5h", "weekly"]) {
++    const bucket = recordOf(buckets.find((item) => recordOf(item)?.window === window));
++    const fraction = bucket?.remaining_fraction;
++    if (
++      bucket?.id !== `gemini-${window}` ||
++      (bucket.disabled !== undefined && bucket.disabled !== false) ||
++      typeof fraction !== "number" || !(fraction > 0 && fraction <= 1) ||
++      typeof bucket.reset_time !== "string" ||
++      !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(bucket.reset_time) ||
++      !(Date.parse(bucket.reset_time) > now)
++    ) return 0;
++    until = Math.min(until, Date.parse(bucket.reset_time));
++    if (fraction === 1) full = true;
++  }
++  return full ? until : 0;
++}
++
+ /**
+  * Turn the CLI's groups into the provider-limits shape.
+  *
+@@ -342,9 +383,13 @@ export async function readAgyUsage(
    const env = options.env ?? process.env;
    const runner = options.run ?? spawnAgyUsage;
    const version = await agyVersion(binary, { ...options, env });
 +  if (!version || compareVersions(version, USAGE_SUBCOMMAND_AGY_VERSION) < 0) throw Error("agy usage subcommand unavailable");
    const args = agyUsageArgs(version, timeoutMs);
    const stdout = await runInAccount(options.home, () => runner({ binary, args, timeoutMs, env }));
-   return buildAgyCliUsage(stdout);
-@@ -437,6 +438,7 @@ async function readUsageOnce(
+-  return buildAgyCliUsage(stdout);
++  const usage = buildAgyCliUsage(stdout);
++  const until = geminiPingDeadline(stdout, options.now?.() ?? Date.now());
++  if (until) usage[agyPingUntil] = until;
++  return usage;
+ }
+
+ /** The binary for this account, or the actionable failure. */
+@@ -437,6 +482,7 @@ async function readUsageOnce(
    const key = backoffKey(binary, home);
    try {
      const usage = await readAgyUsage(binary, { ...options, home });
@@ -637,92 +828,6 @@ index 24302fa759cba58c217780cd685f0f0e88384687..458a5043b6556c31d66380ba81861501
 +  if (isAgyAcpConnection(conn)) return;
 
    // Per-provider opt-out of proactive refresh (e.g. Codex/OpenAI cascade
-diff --git a/open-sse/translator/request/openai-to-gemini.ts b/open-sse/translator/request/openai-to-gemini.ts
-index 39663cc5b89b6fb24d7f1e583ccebb3ae417c8b3..6e8a49f2ddbc39dc054c5f1354090766e672f8e6 100644
---- a/open-sse/translator/request/openai-to-gemini.ts
-+++ b/open-sse/translator/request/openai-to-gemini.ts
-@@ -10,6 +10,7 @@ import {
-   getAntigravityEnvelopeUserAgent,
-   getAntigravityConversationSessionId,
- } from "../../services/antigravityIdentity.ts";
-+import { resolveAgyTransport } from "../../services/agyTransport.ts";
- import { fixToolPairs } from "../../services/contextManager.ts";
- import {
-   capMaxOutputTokens,
-@@ -186,6 +187,7 @@ type CloudCodeEnvelope = {
- };
-
- type GeminiToolNameOptions = {
-+  acp?: boolean;
-   stripNamespace?: boolean;
-   signatureNamespace?: string | null;
-   signaturelessToolCallMode?: "native" | "text" | "context";
-@@ -951,6 +953,7 @@ export function openaiToCloudCodeGeminiRequest(
-   body: Record<string, unknown>,
-   stream: boolean,
-   options: {
-+    acp?: boolean;
-     signatureNamespace?: string | null;
-     signaturelessToolCallMode?: "native" | "text" | "context";
-     supportsSignatureBypass?: boolean;
-@@ -962,6 +965,7 @@ export function openaiToCloudCodeGeminiRequest(
-     stream,
-     {
-       stripNamespace: true,
-+      acp: options.acp,
-       signatureNamespace: options.signatureNamespace,
-       signaturelessToolCallMode: options.signaturelessToolCallMode,
-       supportsSignatureBypass:
-@@ -999,7 +1003,7 @@ function prependClientSystemParts(
-   }
- }
-
--function wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials = null) {
-+function wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials, acp: boolean) {
-   // Fall back to providerSpecificData.projectId — some connections (and post-refresh
-   // credentials) store it there rather than at the top level, which otherwise produced a
-   // spurious 422 "Missing Google projectId" on the Antigravity /v1beta path (#2480).
-@@ -1048,10 +1052,12 @@ function wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials = null) {
-   // with 429 RESOURCE_EXHAUSTED. Keep only the lightweight ANTIGRAVITY_DEFAULT_SYSTEM
-   // in systemInstruction and relocate any client system content (which can be very
-   // large — Hermes ~125k tokens) to the first user message.
--  const defaultPart: GeminiPart = { text: ANTIGRAVITY_DEFAULT_SYSTEM };
--  const clientParts = envelope.request.systemInstruction?.parts?.slice() ?? [];
--  envelope.request.systemInstruction = { role: "system", parts: [defaultPart] };
--  prependClientSystemParts(envelope.request, clientParts);
-+  if (!acp) {
-+    const defaultPart: GeminiPart = { text: ANTIGRAVITY_DEFAULT_SYSTEM };
-+    const clientParts = envelope.request.systemInstruction?.parts?.slice() ?? [];
-+    envelope.request.systemInstruction = { role: "system", parts: [defaultPart] };
-+    prependClientSystemParts(envelope.request, clientParts);
-+  }
-
-   // Strip Gemini built-in tool *names* out of functionDeclarations — but only while
-   // a native grounding entry (e.g. `{ googleSearch: {} }`) is actually present.
-@@ -1131,17 +1137,20 @@ export function openaiToAntigravityRequest(model, body, stream, credentials = nu
-   const allowSignatureBypass =
-     process.env.ANTIGRAVITY_ALLOW_SIGNATURE_BYPASS === "1" ||
-     process.env.ANTIGRAVITY_ALLOW_SIGNATURE_BYPASS?.toLowerCase() === "true";
-+  // ACP needs the assistant call boundary to distinguish continuation from edited history.
-+  const acp = resolveAgyTransport(credentials) === "acp";
-   const cloudCodeRequest = openaiToCloudCodeGeminiRequest(model, body, stream, {
-     signatureNamespace,
--    signaturelessToolCallMode: isThinkingGemini ? "context" : "native",
--    supportsSignatureBypass: isThinkingGemini ? allowSignatureBypass : true,
-+    acp,
-+    signaturelessToolCallMode: !acp && isThinkingGemini ? "context" : "native",
-+    supportsSignatureBypass: !acp && (!isThinkingGemini || allowSignatureBypass),
-   });
-
-   if (isClaude) {
-     cloudCodeRequest.generationConfig.maxOutputTokens = getAntigravityClaudeOutputTokens(body);
-   }
-
--  const envelope = wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials);
-+  const envelope = wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials, acp);
-
-   // Requests without an explicit limit use the native upstream default.
-   const clientRequestedMaxTokens = body.max_tokens ?? body.max_completion_tokens;
 diff --git a/src/lib/oauth/utils/agyAcpAccounts.ts b/src/lib/oauth/utils/agyAcpAccounts.ts
 index 872757fd47912220e7488cf1edce129bbf9463af..210aa1285056d78d4259cdbe7e7ecdd719f4eff6 100644
 --- a/src/lib/oauth/utils/agyAcpAccounts.ts
@@ -797,3 +902,83 @@ index 74e28545381b850974372291d4d429f21049a69c..7c924981a5e78da9e2f2792acb3551e9
 
    for (const rawTool of tools) {
      if (!isRecord(rawTool)) {
+diff --git a/tests/unit/agy-cli-platform.test.ts b/tests/unit/agy-cli-platform.test.ts
+index 823cc4211e160bd3fc05c9ff2a54c0e7e0774c08..055b07e96949bd94b118926097f40abeb2f6ac3b 100644
+--- a/tests/unit/agy-cli-platform.test.ts
++++ b/tests/unit/agy-cli-platform.test.ts
+@@ -84,7 +84,7 @@ test("ownAgyPath keeps the bridge's copy out of a user's install", () => {
+   );
+ });
+
+-test("findAgyBinary returns the first candidate that exists, or null", () => {
++test("Linux discovery requires the pinned path, not a candidate under HOME", () => {
+   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-find-"));
+   const platform = process.platform;
+   const name = platform === "win32" ? "agy.exe" : "agy";
+@@ -98,7 +98,10 @@ test("findAgyBinary returns the first candidate that exists, or null", () => {
+     const file = path.join(home, ".local", "bin", name);
+     fs.mkdirSync(path.dirname(file), { recursive: true });
+     fs.writeFileSync(file, "");
+-    assert.equal(findAgyBinary(env, home, platform), file);
++    assert.equal(findAgyBinary(env, home, "linux"), null);
++    assert.equal(findAgyBinary({ AGY_PATH: file }, home, "linux"), file);
++    fs.symlinkSync(file, file + "-link");
++    assert.equal(findAgyBinary({ AGY_PATH: file + "-link" }, home, "linux"), null);
+   } finally {
+     fs.rmSync(dir, { recursive: true, force: true });
+   }
+@@ -106,17 +109,13 @@ test("findAgyBinary returns the first candidate that exists, or null", () => {
+
+ // ── Windows spawning ────────────────────────────────────────────────────────
+
+-test("agySpawnSpec spawns a non-.cmd file directly", () => {
++test("agySpawnSpec spawns a Windows executable directly but refuses unpinned Linux paths", () => {
+   assert.deepEqual(agySpawnSpec("C:\\tools\\agy.exe", ["acp"], "win32", {}), {
+     file: "C:\\tools\\agy.exe",
+     args: ["acp"],
+     options: {},
+   });
+-  assert.deepEqual(agySpawnSpec("/usr/local/bin/agy", ["acp"], "linux", {}), {
+-    file: "/usr/local/bin/agy",
+-    args: ["acp"],
+-    options: {},
+-  });
++  assert.throws(() => agySpawnSpec("/unpinned/agy", ["acp"], "linux", {}), /Missing pinned agy/);
+ });
+
+ test("agySpawnSpec routes a .cmd through cmd.exe with every argument escaped", () => {
+@@ -326,17 +325,20 @@ test("readAccountToken returns null for an account with no sign-in", () => {
+
+ // ── Child environment ───────────────────────────────────────────────────────
+
+-test("childEnv turns auto-update off when the operator set nothing", () => {
+-  assert.deepEqual(childEnv({ PATH: "/p" }, {}, "linux"), {
+-    PATH: "/p",
++test("Linux childEnv isolates HOME, PATH and TMPDIR without inheriting secrets", () => {
++  const home = path.join(accountsDir(), "default");
++  assert.deepEqual(childEnv({ PATH: "/p", JWT_SECRET: "fixture" }, {}, "linux"), {
++    ...accountEnv(home, "linux"),
++    PATH: "/usr/bin:/bin",
++    TMPDIR: home,
+     AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+   });
+ });
+
+-test("childEnv keeps an auto-update value the operator set", () => {
++test("Linux childEnv enforces the pinned version even if auto-update is requested", () => {
+   assert.equal(
+     childEnv({ AGY_CLI_DISABLE_AUTO_UPDATE: "false" }, {}, "linux").AGY_CLI_DISABLE_AUTO_UPDATE,
+-    "false"
++    "true"
+   );
+ });
+
+@@ -355,6 +357,7 @@ test("childEnv applies the account's home and SSH shim inside the scope", () =>
+   const env = inAccount("/home/acct", () => childEnv({ PATH: "/p" }, {}, "linux"));
+   assert.equal(env.HOME, "/home/acct");
+   assert.equal(env.SSH_CONNECTION, "127.0.0.1 0 127.0.0.1 0");
+-  assert.equal(env.PATH, "/p");
++  assert.equal(env.PATH, "/usr/bin:/bin");
++  assert.equal(env.TMPDIR, env.HOME);
+   assert.equal(env.AGY_CLI_DISABLE_AUTO_UPDATE, "true");
+ });

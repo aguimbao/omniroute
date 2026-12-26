@@ -25,7 +25,30 @@ def check-binding [p: record] {
 }
 
 export def validate-catalog [c: record] {
-  fields $c [version providers models combos deactivate]
+  fields $c [version providers models combos deactivate settings featureFlags]
+  let settings = ($c.settings? | default {})
+  fields $settings [sidebarActivePreset cliCompatProviders codexAutoPing agyPingHomes fallbackStrategy sessionAffinityTtlMs]
+  if 'agyPingHomes' in $settings {
+    let homes = $settings.agyPingHomes
+    assert equal ($homes | describe --detailed | get type) list
+    assert (($homes | is-not-empty) and ($homes | uniq | length) == ($homes | length)) 'Expected distinct ACP homes'
+    assert ($homes | all {|h| ($h | describe) == 'string' and $h =~ '^[a-f0-9]{16}$' }) 'Invalid ACP home'
+    assert ('agy' in $c.models) 'Missing agy models'
+  }
+  if 'fallbackStrategy' in $settings { assert equal $settings.fallbackStrategy 'fill-first' }
+  if 'sessionAffinityTtlMs' in $settings {
+    assert equal ($settings.sessionAffinityTtlMs | describe) int
+    assert equal $settings.sessionAffinityTtlMs 86400000
+  }
+  if 'sidebarActivePreset' in $settings { assert equal $settings.sidebarActivePreset 'all' }
+  if 'cliCompatProviders' in $settings { assert equal $settings.cliCompatProviders [codex] }
+  if 'codexAutoPing' in $settings {
+    assert equal $settings.codexAutoPing 'all-oauth'
+    assert ($c.providers | any {|p| $p.id == 'codex' and $p.oauth? == 'codex'}) 'Missing Codex OAuth declaration'
+  }
+  let flags = ($c.featureFlags? | default {})
+  fields $flags [DISABLE_CONTEXT_WINDOW_CHECKS RADAR_ENABLED]
+  for value in ($flags | values) { assert equal ($value | describe) bool }
   assert equal ($c.version | describe) int
   assert equal $c.version 1
   for rows in [$c.providers $c.combos $c.deactivate] { assert (($rows | describe --detailed | get type) in [list table]) 'Expected array' }

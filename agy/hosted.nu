@@ -14,16 +14,10 @@ def main [] {
   }
   $env.TMPDIR = ($env.RUNNER_TEMP | path expand --strict)
   ^df -h / $env.TMPDIR
-  let memory = (open --raw /proc/meminfo | lines | parse -r '^MemAvailable:\s+(?<kib>\d+) kB$')
-  if ($memory | length) != 1 or ($memory.0.kib | into int) < (12 * 1024 * 1024) {
-    error make {msg: 'Need 12 GiB available for webpack and BuildKit'}
-  }
-  print $"MemAvailable: ($memory.0.kib) kB"
-
   let stock = (open --raw $CONTAINERFILE | lines
     | parse -r '^# FROM (?<image>docker\.io/cheaperinference/omniroute:.*)$')
   if ($stock | length) != 1 or $stock.0.image !~ '^docker\.io/cheaperinference/omniroute:[^\s@]+@sha256:[a-f0-9]{64}$' {
-    error make {msg: 'Expected one digest-pinned stock rollback image in Containerfile'}
+    error make {msg: 'Expected one digest-pinned stock fixture image in Containerfile'}
   }
 
   let work = (mktemp -d -p $env.TMPDIR 'acp-XXXXXXXX')

@@ -3,6 +3,7 @@
 use catalog.nu [load-catalog]
 
 def --wrapped main [...cmd] {
+  rm --force /tmp/provision.done /tmp/provision.failed
   ^/usr/local/bin/setup-agy verify
   let catalog = (load-catalog ($env.OMNIROUTE_CATALOG? | default /opt/catalog.toml))
   let creds = (fnox get PROTON_PASS_CREDENTIALS | complete)
@@ -30,6 +31,10 @@ def --wrapped main [...cmd] {
     }
   }
 
+  let flags = ($catalog.featureFlags? | default {})
+  $flags | items {|k, v| {($k): ($v | into string)} } | into record | load-env
+  if 'codex' in ($catalog.settings?.cliCompatProviders? | default []) { $env.CLI_COMPAT_CODEX = '1' }
+  $env.OMNIROUTE_AGY_PING_HOMES = ($catalog.settings?.agyPingHomes? | default [] | str join ',')
   with-env {PROVISION_CATALOG: ($catalog | to json -r)} { ^sh -c 'mise run provision &' }
 
   hide-env --ignore-errors OMNIROUTE_CONNECTIONS

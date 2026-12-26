@@ -73,10 +73,14 @@ homes and filtered environment variables do not provide OS isolation.
    `OMNIROUTE_IMAGE` in `.mise/config.orchestration.toml`. The old 1.7.1 image cannot run setup.
    Do not run these commands against an unapproved image. `setup --build` is an optional heavy
    source build requiring Git and Nushell, not a prerequisite for deployment.
-2. Before switching, record the previous image digest and configuration. Check for legacy `agy`
+2. Before switching, record the previous Git revision, image digest and configuration. Check for legacy `agy`
    or `antigravity` connections. Stop if any active row is not explicitly ACP: a per-row transport
    overrides the ACP default, including explicit HTTP. Do not silently convert, revive or delete
-   old rows. Both stacks restore missing Codex accounts from the same Proton Pass backup, never saved Google refresh tokens. Only production writes the backup.
+   old rows. Verify separately that ACP rows have no stored Google tokens or API keys;
+   the provider list masks credentials. Review inactive rows before reactivation. The candidate
+   blocks generic Antigravity OAuth sign-in, token imports and direct image requests in ACP mode.
+   These guards do not remove previously stored credentials.
+   Both stacks restore missing Codex accounts from the same Proton Pass backup, never saved Google refresh tokens. Only production writes the backup.
 3. Operator: run `mise run down` without pruning. Preserve a verified, consistent stopped copy of
    both application and Redis volumes, including account homes and the corresponding encryption
    key reference. Confirm recovery is possible before proceeding. Never rely on OAuth export alone.
@@ -85,10 +89,15 @@ homes and filtered environment variables do not provide OS isolation.
    approval use the dashboard's Antigravity ACP sign-in, not token import. Confirm the connection
    has `transport: acp` and its own account home. Offline checks do not establish Google policy
    compliance, subscription access or incremental streaming.
-5. On failure, stop without pruning. Preserve failed state. Restore the matched stopped pair to
-   fresh volumes, verify integrity, point the previous configuration at them and start the previous
-   digest with legacy Google restore disabled. Check health, settings, provider selection and Redis
-   before reopening traffic. Never start the old image on migrated state.
+5. On failure, use `pitchfork stop omniroute-app omniroute-redis`, **not** `mise run down`:
+   production `down` exports credentials from the fixed application volume. Verify both writers
+   stopped. Preserve the failed pair separately and verify those copies before freeing any names.
+   Restore the matched pre-upgrade pair into fresh `omniroute-app-data` and `omniroute-redis-data`
+   volumes. Never redirect only the daemon mounts: backup must read the same restored volume.
+   Verify integrity, restore the previous checkout, catalog, encryption reference and image digest,
+   then use its setup and startup steps. Never start the old image on migrated state. Check Redis,
+   settings and Codex authentication before reopening traffic or resuming backups; rotated
+   credentials may require operator reauthentication.
 
 #### ACP recovery (offline qualification only)
 
@@ -105,11 +114,14 @@ Only the operator removes legacy `agy` after production cutover.
 [PR #20315](https://github.com/cheaper-inference/OmniRoute/pull/20315) is reconstructed from
 immutable commits in `agy/check.nu`. CI verifies the raw diff, scoped tree and reverse application.
 `agy/build.nu` packages the patched `runner-base`; do not build `Containerfile` directly. CI runs
-`agy/hosted.nu` with synthetic credentials and disconnected runtime fixtures. On publishing refs,
+`agy/hosted.nu` with synthetic credentials and disconnected runtime fixtures. The migration
+fixture seeds the pinned owned 2.1.0 image and restores its stopped app/Redis pair to fresh
+volumes before starting that same old digest through its normal entrypoint. Rollback uses the
+pre-upgrade catalog schema and verifies provisioning and Redis enforcement. On publishing refs,
 the separate GHCR job checks the saved image ID, pushes it without rebuilding and attests the digest.
 
 - Review Renovate changes. For an OmniRoute release, verify the stock digest's source attestation
-  against the peeled release commit; update the rollback reference, source pin and scoped tree
+  against the peeled release commit; update the stock fixture reference, source pin and scoped tree
   together. Review dispatch, account handling, OAuth checks, tools and session isolation before
   accepting a new tree. Never track a moving PR head. Review upstream Dockerfile pins with the tree.
 - Match the Node builder to upstream. For CLI updates independently verify both SHA-256 values,
@@ -142,6 +154,41 @@ Standalone images use the build-time snapshot at `/opt/catalog.toml`. To overrid
 mount a file read-only and set `OMNIROUTE_CATALOG` to its container path. Missing or
 invalid explicit files fail startup. Revert the file and restart to roll back selections;
 this does not reactivate accounts or undo stored overrides.
+
+The [3.8.56 policy](agy/policy.toml) is a test fixture until activation. Add its two tables to
+`runtime/catalog.toml` only alongside the verified new `OMNIROUTE_IMAGE` pin, after traffic
+approval. Run setup before starting either stack. The 2.1.0 validator rejects these tables.
+Removing them later does not undo persisted settings.
+
+- Sidebar `all` matches the dashboard preset: reset hidden items, sections, labels and ordering.
+  Independently disabled features such as Radar remain hidden. Browser pins are untouched.
+- Codex CLI matching adds `codex` to the existing list and enables the HTTP runtime profile at startup.
+  This is not a PII or per-connection fingerprint-mode change.
+- `codexAutoPing = 'all-oauth'` opts in every configured Codex OAuth ID at provisioning,
+  after restore. New IDs need another provisioning pass. Only active accounts are polled.
+  This enables real quota-consuming requests, including on test stacks with real accounts;
+  use only with separate traffic approval. No scheduled wakeups are configured.
+  Omitting this declaration later does not turn off already saved account toggles.
+- Omit `agyPingHomes` to disable agy auto-ping. The fixture contains a synthetic home;
+  never publish real account identifiers. Only opt in reviewed personal trial homes with
+  billing off via a private mounted catalog. Recheck eligibility when plans change.
+  After provisioning, the native timer checks opted-in active ACP homes every five minutes,
+  including idle accounts, subject to CLI backoff. Both Gemini windows must be usable and
+  either exactly full. Each check can send one isolated short turn on the first selected
+  model discovered for that home, even after an earlier success (up to 288/day per home
+  at steady state). No tools, HTTP fallback or immediate retry. Only the ping process
+  requests `useG1Credits=false`; this is not a hard output or billing guarantee.
+- Global `fill-first` uses native account priority and 24 hours of sliding idle affinity
+  (SQLite by default). Check priority ties, provider overrides, key preferences and leases
+  before activation. Concurrent OAuth requests and retries can override or evict pins.
+- Feature flags enter the server environment before startup. Context and Radar flags
+  correct conflicting DB values individually.
+- `up` waits for verified provisioning and application health. Keep clients stopped until it
+  succeeds: this check does not block the listener or the server's own background services.
+  Obtain traffic approval before starting: previously enabled Codex accounts can refresh
+  usage immediately, even if provisioning later fails.
+  The settings and override pass skips equal writes. Provider secrets are write-only or
+  masked, so provisioning still reapplies configured keys and imports enabled catalogs.
 
 Each provider has an `id` and optional connection `name` (default `auto`). Use distinct
 names for multiple keys. Native API-key providers use `PROVIDER_ID_API_KEY` with optional

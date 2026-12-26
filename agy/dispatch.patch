@@ -1,4 +1,5 @@
 diff --git a/open-sse/executors/antigravity.ts b/open-sse/executors/antigravity.ts
+index 38b8ffc3ab00b5082a6add9bfa6c8b18d9a08503..bb1b3392b6a8c6f1e055a52c2225bfd84563fe99 100644
 --- a/open-sse/executors/antigravity.ts
 +++ b/open-sse/executors/antigravity.ts
 @@ -1,6 +1,8 @@
@@ -10,9 +11,9 @@ diff --git a/open-sse/executors/antigravity.ts b/open-sse/executors/antigravity.
  import {
    BaseExecutor,
    mergeUpstreamExtraHeaders,
-@@ -738,6 +803,22 @@ type AntigravityAttemptOutcome =
-   | { action: "return"; result: SsePassthroughResult }
-   | { action: "retry"; sameUrl: boolean; lastStatus?: number };
+@@ -862,6 +864,22 @@ async function discoverProjectAfterRefresh(
+   return projectId;
+ }
 
 +/**
 + * The refresh verdict for a connection the agy CLI signs in.
@@ -33,7 +34,7 @@ diff --git a/open-sse/executors/antigravity.ts b/open-sse/executors/antigravity.
  export class AntigravityExecutor extends BaseExecutor {
    streamReadinessTimeoutMs?: number;
 
-@@ -1077,6 +1159,9 @@ export class AntigravityExecutor extends BaseExecutor {
+@@ -1217,6 +1235,9 @@ export class AntigravityExecutor extends BaseExecutor {
      credentials: AntigravityCredentials,
      log?: ExecutorLog | null
    ): Promise<AntigravityCredentials | null> {
@@ -43,7 +44,7 @@ diff --git a/open-sse/executors/antigravity.ts b/open-sse/executors/antigravity.
      if (!credentials.refreshToken) return null;
 
      try {
-@@ -1411,6 +1496,25 @@ export class AntigravityExecutor extends BaseExecutor {
+@@ -1528,6 +1549,25 @@ export class AntigravityExecutor extends BaseExecutor {
     * exactly the same single call as before (zero extra upstream requests).
     */
    async execute(input: AntigravityExecuteInput) {
@@ -69,3 +70,653 @@ diff --git a/open-sse/executors/antigravity.ts b/open-sse/executors/antigravity.
      // The Cloud Code IDE catalog can omit Gemini 4 coding tiers even when the
      // account offers them in the native app/CLI. Select the CLI transport for
      // Hydrogen only, without mutating the stored account or probing another ID.
+diff --git a/open-sse/services/tokenRefresh.ts b/open-sse/services/tokenRefresh.ts
+index 55069485d7c6df2efd2eaa223f9132007b5b18ff..7eea331ad91ebdcc4b186832440d33e7578e5cd0 100755
+--- a/open-sse/services/tokenRefresh.ts
++++ b/open-sse/services/tokenRefresh.ts
+@@ -56,6 +56,7 @@ import { refreshMuseCodeToken } from "./tokenRefresh/providers/museCode.ts";
+ import { refreshGitLabDuoToken } from "./tokenRefresh/providers/gitlabDuo.ts";
+ import { refreshClaudeOAuthToken } from "./tokenRefresh/providers/claudeOAuth.ts";
+ import { refreshGoogleToken } from "./tokenRefresh/providers/google.ts";
++import { isAgyAcpConnection } from "./agyTransport.ts";
+ import { refreshGoogleAiUltraToken } from "./googleAiUltraAuth.ts";
+ import { selectGoogleRefreshClient } from "./tokenRefresh/googleClientBinding.ts";
+ import {
+@@ -396,6 +397,13 @@ async function _getAccessTokenInternal(provider, credentials, log, proxyConfig:
+     case "gemini":
+     case "antigravity":
+     case "agy": {
++      if (isAgyAcpConnection({ provider, providerSpecificData: credentials.providerSpecificData })) {
++        return {
++          error: "unrecoverable_refresh_error",
++          code: "agy_acp_owns_sign_in",
++          reason: "this connection is served by the agy CLI; OmniRoute holds no token to refresh",
++        };
++      }
+       // Google binds each refresh token to the client that issued it. When
+       // the operator overrides the client via env, connections authorized by
+       // the built-in desktop client must not be refreshed against the custom
+diff --git a/open-sse/services/usage.ts b/open-sse/services/usage.ts
+index 73a2e1ba653fcb95206d27f861c7963747d85ca7..802563c8482327d4059d5412a92140e5995f2b19 100644
+--- a/open-sse/services/usage.ts
++++ b/open-sse/services/usage.ts
+@@ -41,6 +41,8 @@ import {
+   mapCodeAssistTierIdToLabel,
+   mapSubscriptionTierStringToPlanLabel,
+ } from "./usage/antigravity.ts";
++import { getAgyCliUsage } from "./usage/agyCli.ts";
++import { isAgyAcpConnection } from "./agyTransport.ts";
+ import { getCursorUsage } from "./usage/cursor.ts";
+ import { getKimiUsage } from "./usage/kimi.ts";
+ import { getCodexUsage } from "./usage/codex.ts";
+@@ -197,6 +199,9 @@ export async function getUsageForProvider(
+       return await getGitHubUsage(accessToken, providerSpecificData, id || "");
+     case "antigravity":
+     case "agy":
++      if (isAgyAcpConnection({ provider, providerSpecificData })) {
++        return await getAgyCliUsage({ id, provider, providerSpecificData });
++      }
+       return await getAntigravityUsage(provider, accessToken, providerSpecificData, projectId, id, {
+         ...options,
+         accountEmail: email,
+diff --git a/open-sse/translator/request/openai-to-gemini.ts b/open-sse/translator/request/openai-to-gemini.ts
+index 312ebf7ad23ec9f7ddfd7e27e25eacafac96d00f..ea8d0a73c700b393ea89b34e762d94497c0ab7b4 100644
+--- a/open-sse/translator/request/openai-to-gemini.ts
++++ b/open-sse/translator/request/openai-to-gemini.ts
+@@ -10,6 +10,7 @@ import {
+   getAntigravityEnvelopeUserAgent,
+   getAntigravityConversationSessionId,
+ } from "../../services/antigravityIdentity.ts";
++import { resolveAgyTransport } from "../../services/agyTransport.ts";
+ import { fixToolPairs } from "../../services/contextManager.ts";
+ import {
+   capMaxOutputTokens,
+@@ -195,6 +196,7 @@ type CloudCodeEnvelope = {
+ };
+
+ type GeminiToolNameOptions = {
++  acp?: boolean;
+   stripNamespace?: boolean;
+   signatureNamespace?: string | null;
+   signaturelessToolCallMode?: "native" | "text" | "context";
+@@ -998,6 +1000,7 @@ export function openaiToCloudCodeGeminiRequest(
+   body: Record<string, unknown>,
+   stream: boolean,
+   options: {
++    acp?: boolean;
+     signatureNamespace?: string | null;
+     signaturelessToolCallMode?: "native" | "text" | "context";
+     supportsSignatureBypass?: boolean;
+@@ -1016,6 +1019,7 @@ export function openaiToCloudCodeGeminiRequest(
+     {
+       stripNamespace: true,
+       signatureNamespace: options.signatureNamespace,
++      acp: options.acp,
+       signaturelessToolCallMode: options.signaturelessToolCallMode,
+       supportsSignatureBypass:
+         options.supportsSignatureBypass ?? options.signaturelessToolCallMode !== "context",
+@@ -1088,7 +1092,7 @@ function dropBuiltinNamedDeclarations(
+   return cleanedTools.length > 0 ? cleanedTools : undefined;
+ }
+
+-function wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials = null) {
++function wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials, acp: boolean) {
+   // Fall back to providerSpecificData.projectId — some connections (and post-refresh
+   // credentials) store it there rather than at the top level, which otherwise produced a
+   // spurious 422 "Missing Google projectId" on the Antigravity /v1beta path (#2480).
+@@ -1099,7 +1103,7 @@ function wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials = null) {
+     credentials?.projectId ||
+     (typeof providerSpecificProjectId === "string" ? providerSpecificProjectId : "");
+
+-  if (!projectId) {
++  if (!projectId && !acp) {
+     console.warn(
+       `[OmniRoute] Antigravity account is missing projectId. ` +
+         `Attempting request with empty project — reconnect OAuth to resolve.`
+@@ -1137,10 +1141,12 @@ function wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials = null) {
+   // with 429 RESOURCE_EXHAUSTED. Keep only the lightweight ANTIGRAVITY_DEFAULT_SYSTEM
+   // in systemInstruction and relocate any client system content (which can be very
+   // large — Hermes ~125k tokens) to the first user message.
+-  const defaultPart: GeminiPart = { text: ANTIGRAVITY_DEFAULT_SYSTEM };
+-  const clientParts = envelope.request.systemInstruction?.parts?.slice() ?? [];
+-  envelope.request.systemInstruction = { role: "system", parts: [defaultPart] };
+-  prependClientSystemParts(envelope.request, clientParts);
++  if (!acp) {
++    const defaultPart: GeminiPart = { text: ANTIGRAVITY_DEFAULT_SYSTEM };
++    const clientParts = envelope.request.systemInstruction?.parts?.slice() ?? [];
++    envelope.request.systemInstruction = { role: "system", parts: [defaultPart] };
++    prependClientSystemParts(envelope.request, clientParts);
++  }
+
+   envelope.request.tools = dropBuiltinNamedDeclarations(envelope.request.tools);
+
+@@ -1200,10 +1206,13 @@ export function openaiToAntigravityRequest(model, body, stream, credentials = nu
+   const allowSignatureBypass =
+     process.env.ANTIGRAVITY_ALLOW_SIGNATURE_BYPASS === "1" ||
+     process.env.ANTIGRAVITY_ALLOW_SIGNATURE_BYPASS?.toLowerCase() === "true";
++  // ACP uses the assistant call boundary to distinguish continuation from edited history.
++  const acp = resolveAgyTransport(credentials) === "acp";
+   const cloudCodeRequest = openaiToCloudCodeGeminiRequest(model, body, stream, {
+     signatureNamespace,
+-    signaturelessToolCallMode: isThinkingGemini ? "context" : "native",
+-    supportsSignatureBypass: isThinkingGemini ? allowSignatureBypass : true,
++    acp,
++    signaturelessToolCallMode: !acp && isThinkingGemini ? "context" : "native",
++    supportsSignatureBypass: !acp && (!isThinkingGemini || allowSignatureBypass),
+   });
+
+   if (isClaude) {
+@@ -1223,7 +1232,7 @@ export function openaiToAntigravityRequest(model, body, stream, credentials = nu
+     if (antigravityCap !== null) cloudCodeRequest.generationConfig.maxOutputTokens = antigravityCap;
+   }
+
+-  const envelope = wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials);
++  const envelope = wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials, acp);
+
+   // Requests without an explicit limit use the native upstream default.
+   const clientRequestedMaxTokens = body.max_tokens ?? body.max_completion_tokens;
+diff --git a/src/app/api/providers/[id]/models/route.ts b/src/app/api/providers/[id]/models/route.ts
+index 6e787190b848a540526eeae2ef4223daa1670948..dc4c8a7b4d8414e00993ff2104393b992daea1b0 100644
+--- a/src/app/api/providers/[id]/models/route.ts
++++ b/src/app/api/providers/[id]/models/route.ts
+@@ -73,6 +73,8 @@ import {
+   fetchGheCopilotModels,
+ } from "@omniroute/open-sse/services/githubCopilotModels.ts";
+ import { fetchKiroAvailableModels } from "@omniroute/open-sse/services/kiroModels.ts";
++import { readAgyCliModels, toDiscoveryModels } from "@omniroute/open-sse/services/agyCliModels.ts";
++import { isAgyAcpConnection } from "@omniroute/open-sse/services/agyTransport.ts";
+ import { resolveClineModels } from "@omniroute/open-sse/services/clinepassModels.ts";
+ import {
+   buildGlmCodingHeaders,
+@@ -1942,6 +1944,29 @@ export async function GET(
+
+       const staticModels = getStaticModelsForProvider(provider) || [];
+
++      // The ACP transport holds no token, so neither `fetchAvailableModels` nor
++      // a bootstrap can run: the catalog is what the CLI offers, read through
++      // the CLI and cached per connection (never in the provider-wide live-model
++      // cache, which HTTP users share).
++      if (isAgyAcpConnection(connection)) {
++        const cliModels = await readAgyCliModels({
++          connectionId,
++          providerSpecificData: connection.providerSpecificData,
++          forceRefresh: refresh,
++        });
++        if (cliModels.models.length > 0) {
++          return buildApiDiscoveryResponse(toDiscoveryModels(cliModels.models));
++        }
++        return buildResponse({
++          provider,
++          connectionId,
++          models: staticModels,
++          source: "local_catalog",
++          warning: "agy models unavailable — using local catalog",
++          failure: { code: "AGY_ACP_CLI_UNAVAILABLE" },
++        });
++      }
++
+       if (!accessToken) {
+         const fallback = buildDiscoveryFallbackResponse({
+           cacheWarning: "OAuth token unavailable — using cached catalog",
+diff --git a/src/app/api/providers/[id]/test/route.ts b/src/app/api/providers/[id]/test/route.ts
+index d6d401ffef00d9e95e32d71daf0d67ccbe2354e5..434ef4f695857b42d3c3e54acdba55e47ba8c87a 100644
+--- a/src/app/api/providers/[id]/test/route.ts
++++ b/src/app/api/providers/[id]/test/route.ts
+@@ -43,6 +43,7 @@ import {
+ import { providerAllowsOptionalApiKey } from "@/shared/constants/providers";
+ import { shouldUseApiKeyConnectionTest } from "./webSessionTestDispatch";
+ import { testCodexAppServerConnection, makeDiagnosis } from "./codexAppServerHealth";
++import { testAgyAcpConnection } from "./agyAcpHealth";
+ import { persistConnectionTestHealth } from "./connectionTestHealth";
+ import { runQueuedConnectionTest } from "./connectionTestQueue";
+ import { lockModelIfPerModelQuota } from "@omniroute/open-sse/services/accountFallback.ts";
+@@ -1280,6 +1281,9 @@ async function runConnectionTest(
+   // every sweep reports a false "Token invalid or revoked" 401 and cools the
+   // connection down. Returns null for non-app-server connections (fall through).
+   const appServerResult = await testCodexAppServerConnection(connection);
++  const acpResult = (runtime as any)?.diagnosis
++    ? null
++    : await testAgyAcpConnection(connection, { allowLocalSpawn: options.allowLocalSpawn ?? true });
+
+   if ((runtime as any)?.diagnosis) {
+     result = {
+@@ -1294,6 +1298,8 @@ async function runConnectionTest(
+       rosebudMetadata = { rosebudAccount: account, rosebudLastChecked: new Date().toISOString() };
+       return account;
+     });
++  } else if (acpResult) {
++    result = acpResult;
+   } else if (appServerResult) {
+     result = await runWithProxyContext(proxyInfo?.proxy || null, () =>
+       Promise.resolve(appServerResult)
+@@ -1357,7 +1363,7 @@ async function runConnectionTest(
+   // it on (new connections start isActive:false and would stay off /v1/models forever), unless an
+   // operator switched it off or the caller passed activateUnverified:false (#16190).
+   if (result.skipped === true) {
+-    if (latest.isActive !== true && !operatorDisabled && options.activateUnverified !== false) {
++    if (!acpResult && latest.isActive !== true && !operatorDisabled && options.activateUnverified !== false) {
+       try {
+         await persist(connectionId, { isActive: true });
+       } catch (activateError) {
+diff --git a/src/i18n/messages/en.json b/src/i18n/messages/en.json
+index c67c4d4109dd00d750da082b6e1ce9442f1deaac..97d2838ff2aebf9a584d75dffe506c60abd82cf2 100644
+--- a/src/i18n/messages/en.json
++++ b/src/i18n/messages/en.json
+@@ -7124,6 +7124,7 @@
+     "mistralVibeSaving": "Saving…",
+     "mistralVibeSaveConnection": "Save Connection",
+     "agyImportTitle": "Connect Antigravity (Google Cloud Code)",
++    "agyImportTabAcp": "Add Account (CLI Sign-in)",
+     "agyImportTabLocal": "1-Click Local CLI",
+     "agyImportTabSingle": "File / Paste Token",
+     "agyImportTabBulk": "Bulk Import",
+@@ -7169,6 +7170,19 @@
+     "agyImportResultsSummary": "Succeeded: {success} · Failed: {failed} · Total: {total}",
+     "agyImportReplaceBulk": "Replace existing connections on email match",
+     "agyImportSubmitBulk": "Import all",
++    "agyImportAcpHeading": "Sign in another Google account",
++    "agyImportAcpIntro": "The Antigravity CLI signs in itself and keeps the token in a directory of its own, one per account. OmniRoute stores no token for this account: it only records which directory to run the CLI in.",
++    "agyImportAcpOpen": "Open sign-in page",
++    "agyImportAcpLinkReady": "Approve access with the account you want to add, then paste the code Google shows.",
++    "agyImportAcpCopyLink": "Copy link",
++    "agyImportAcpCodeLabel": "Authorization code",
++    "agyImportAcpCodePlaceholder": "4/0A...",
++    "agyImportAcpFinish": "Finish sign-in",
++    "agyImportAcpRestart": "Start over",
++    "agyImportAcpCreated": "Account connected through the Antigravity CLI.",
++    "agyImportAcpStartFailed": "Could not open the Antigravity sign-in",
++    "agyImportAcpFinishFailed": "Could not finish the Antigravity sign-in",
++    "agyImportAcpExpired": "This sign-in expired. Start it again to get a new link.",
+     "claudeApplyModalTitle": "Apply to Local Claude Code",
+     "claudeApplyTargetLabel": "Target path",
+     "claudeApplyBackupLabel": "Backups",
+diff --git a/src/lib/oauth/utils/agyAuthImport.ts b/src/lib/oauth/utils/agyAuthImport.ts
+index 808d49b82f5e5305ecd5afc774c9b66b96aa10c0..195909e390faa12683b1db026d27cee68a3c29a4 100644
+--- a/src/lib/oauth/utils/agyAuthImport.ts
++++ b/src/lib/oauth/utils/agyAuthImport.ts
+@@ -9,6 +9,7 @@ import {
+   getAntigravityLoadCodeAssistMetadata,
+ } from "@omniroute/open-sse/services/antigravityHeaders.ts";
+ import { extractCodeAssistOnboardTierId } from "@omniroute/open-sse/services/codeAssistSubscription.ts";
++import { isAgyAcpConnection } from "@omniroute/open-sse/services/agyTransport.ts";
+ import {
+   antigravityDegradedProjectState,
+   antigravityPersistStatus,
+@@ -122,6 +123,9 @@ export function parseAndValidateAgyToken(raw: unknown): ParsedAgyAuth {
+ export async function enrichWithAntigravityBackend(
+   parsed: ParsedAgyAuth
+ ): Promise<EnrichedAgyAuth> {
++  if (isAgyAcpConnection({ provider: "agy" })) {
++    throw new AgyAuthFileError("Use CLI sign-in on the ACP transport.", 409, "agy_acp_uses_cli_signin");
++  }
+   let email: string | null = null;
+   let projectId: string | null = null;
+   let tier: string | null = null;
+@@ -201,6 +205,13 @@ export async function createConnectionFromAgyToken(
+   if (resolvedEmail) {
+     const existing = await findExistingAgyConnection(resolvedEmail);
+     if (existing) {
++      if (isAgyAcpConnection({ provider: "agy", providerSpecificData: existing.providerSpecificData })) {
++        throw new AgyAuthFileError(
++          "This connection runs on the ACP transport: the agy CLI owns its sign-in.",
++          409,
++          "agy_acp_uses_cli_signin"
++        );
++      }
+       if (!options.overwriteExisting) {
+         throw new AgyAuthFileError(
+           "An Antigravity CLI connection for this account already exists. Pass overwriteExisting: true to replace it.",
+diff --git a/src/lib/services/quotaAutoPing.ts b/src/lib/services/quotaAutoPing.ts
+index b047d544d39e932a44466922977132dbcfe041dd..d7cf3c884635056dd8a8efb40d641c8a12facb1d 100644
+--- a/src/lib/services/quotaAutoPing.ts
++++ b/src/lib/services/quotaAutoPing.ts
+@@ -19,6 +19,10 @@
+  * no real timers, no real DB, no real network.
+  */
+
++import { existsSync } from "node:fs";
++import { createAgyPingCheck } from "@omniroute/open-sse/services/agyCliModels.ts";
++import { agyHomeOf } from "@omniroute/open-sse/services/agyCliPlatform.ts";
++import { isAgyAcpConnection } from "@omniroute/open-sse/services/agyTransport.ts";
+ import { logger } from "@omniroute/open-sse/utils/logger.ts";
+ import { sanitizeErrorMessage } from "@omniroute/open-sse/utils/error.ts";
+ import type { BaseExecutor, ExecuteInput } from "@omniroute/open-sse/executors/base";
+@@ -510,7 +514,7 @@ async function pingConnection(
+   const proxyInfo = await deps.resolveProxyForConnection(connection.id);
+   await deps.runWithProxyContext(proxyInfo?.proxy ?? null, async () => {
+     const current = await refreshConnectionForPing(connection, provider, deps, state, key, nowMs);
+-    if (!current || current.isActive === false) return;
++    if (!current || current.isActive === false || isAgyAcpConnection(current)) return;
+
+     // Pace this the same way every other quota fetcher does. Placed after the skip
+     // checks above so a connection that never reaches the network does not consume a
+@@ -627,7 +631,8 @@ async function pingProviderConnections(
+ ): Promise<void> {
+   const connections = await deps.getProviderConnections({ provider, isActive: true });
+   const targets = connections.filter(
+-    (conn) => conn.isActive !== false && conn.authType === "oauth" && enabledMap[conn.id] === true
++    (conn) => conn.isActive !== false && conn.authType === "oauth" &&
++      enabledMap[conn.id] === true && !isAgyAcpConnection(conn)
+   );
+   for (const connection of targets) {
+     try {
+@@ -682,12 +687,67 @@ export async function runQuotaAutoPingTick(
+ let schedulerInterval: ReturnType<typeof setInterval> | null = null;
+ const schedulerState = createQuotaAutoPingState();
+
++const checkAgy = createAgyPingCheck();
++let checkingAgy = false;
++
++async function checkAgyAccounts(deps: QuotaAutoPingDeps): Promise<void> {
++  const enabled = process.env.OMNIROUTE_AGY_PING_HOMES;
++  if (!enabled || checkingAgy || !existsSync("/tmp/provision.done") || existsSync("/tmp/provision.failed")) return;
++  checkingAgy = true;
++  const timer = schedulerInterval;
++  try {
++    const homes = new Set(enabled.split(","));
++    const accounts = async () => {
++      const rows = (await Promise.all(["agy", "antigravity"].map((provider) =>
++        deps.getProviderConnections({ provider, isActive: true })))).flat();
++      const targets = [];
++      const seen = new Set<string>();
++      for (const row of rows) {
++        const data = row.providerSpecificData;
++        if (typeof data?.agyHome !== "string" || !homes.has(data.agyHome)) continue;
++        if (seen.has(data.agyHome)) return [];
++        seen.add(data.agyHome);
++        if (row.isActive !== true || row.authType !== "oauth" || data.transport !== "acp" ||
++            data.authMethod !== "acp-login" || data.clientProfile !== "cli" || row.accessToken || row.refreshToken) return [];
++        if (!deps.canExecuteProvider(row.provider) || isRateLimited(row, Date.now()) ||
++            await deps.isConnectionUnavailableToAuxiliaryActivity(row.id)) continue;
++        targets.push({ id: row.id, provider: row.provider, isActive: true, authType: "oauth", providerSpecificData: data });
++      }
++      return targets;
++    };
++    const models = async () => {
++      const settings = await deps.getSettings();
++      const blocked = settings.blockedProviders;
++      const visible = settings.modelVisibilityAllowlist;
++      if (!Array.isArray(blocked) || blocked.includes("agy") || !Array.isArray(visible)) return [];
++      return visible.filter((id) => typeof id === "string" && id.startsWith("agy/")).map((id) => id.slice(4));
++    };
++    const deadline = Date.now() + 300_000;
++    for (const item of await checkAgy(await accounts(), await models())) {
++      const current = (await accounts()).filter((row) => agyHomeOf(row) === item.home);
++      if (current.length !== 1 || current[0].id !== item.id || !(await models()).includes(item.model)) continue;
++      const { pingAgyAccount } = await import("@omniroute/open-sse/services/agyCliAcp.ts");
++      if (!timer || timer !== schedulerInterval || !existsSync("/tmp/provision.done") || existsSync("/tmp/provision.failed")) return;
++      try {
++        if (!await pingAgyAccount(item.home, item.model, Math.min(item.until, deadline))) log.warn("ACP quota ping incomplete");
++      } catch {
++        log.warn("ACP quota ping failed");
++      }
++    }
++  } catch {
++    log.warn("ACP quota check failed");
++  } finally {
++    checkingAgy = false;
++  }
++}
++
+ /** Start the in-process scheduler. Idempotent — a second call is a no-op. */
+ export function startQuotaAutoPing(): void {
+   if (schedulerInterval) return;
+   log.info("scheduler started");
+   runQuotaAutoPingTick(createDefaultQuotaAutoPingDeps(), schedulerState).catch(() => undefined);
+   schedulerInterval = setInterval(() => {
++    void checkAgyAccounts(createDefaultQuotaAutoPingDeps());
+     runQuotaAutoPingTick(createDefaultQuotaAutoPingDeps(), schedulerState).catch(() => undefined);
+   }, QUOTA_AUTOPING_TICK_INTERVAL_MS);
+   schedulerInterval.unref?.();
+diff --git a/src/lib/usage/providerLimits.ts b/src/lib/usage/providerLimits.ts
+index c1e42caa7965784d32a018094288d23fcfd4090f..e770808df5e6bf28dfa23045fe351d8e032d50fa 100644
+--- a/src/lib/usage/providerLimits.ts
++++ b/src/lib/usage/providerLimits.ts
+@@ -72,6 +72,7 @@ import {
+ } from "./codexResetCreditList";
+ import { getCredentialRefreshExecutor } from "@omniroute/open-sse/executors/credential.ts";
+ import { getUsageForProvider } from "@omniroute/open-sse/services/usage.ts";
++import { isAgyAcpConnection } from "@omniroute/open-sse/services/agyTransport.ts";
+ import { getCodexAppServerUsageAccountKey } from "@omniroute/open-sse/services/usage/codexAppServer.ts";
+ import {
+   fetchAndSeedClaudeResetCreditUsage,
+@@ -255,7 +256,7 @@ function hasRetrieveUserQuotaSource(
+   if (!cache?.quotas) return false;
+   return Object.values(cache.quotas).some((quota) => {
+     if (!isRecord(quota)) return false;
+-    return quota.quotaSource === "retrieveUserQuota";
++    return quota.quotaSource === "retrieveUserQuota" || quota.quotaSource === "agyUsage";
+   });
+ }
+
+@@ -1208,6 +1209,27 @@ async function fetchLiveProviderLimitsWithOptions(
+   const antigravityLocks = prepareAntigravityLockRecovery(connection, options);
+   options = antigravityLocks.options;
+
++  // The CLI owns this sign-in. Never refresh a Google token or fetch an HTTP subscription.
++  if (isAgyAcpConnection(connection)) {
++    const usage = sanitizeUsageQuotasForProvider(
++      connection.provider,
++      (await getUsageForProvider(connection as unknown as JsonRecord, options)) as JsonRecord,
++      await refreshLiveModelIds(connection.provider)
++    );
++    if (isRecord(usage.quotas)) {
++      setQuotaCache(
++        connectionId,
++        connection.provider,
++        usage.quotas,
++        isRecord(usage.modelQuotas) ? usage.modelQuotas : {},
++        { complete: isCompleteUsageReading(usage) }
++      );
++    }
++    connection = await antigravityLocks.clearRecovered(connection, usage);
++    connection = await maybeClearRecoveredQuotaState(connection, usage);
++    return { connection, usage };
++  }
++
+   if (connection.authType !== "oauth") {
+     // L3: route the API-key usage/quota fetch through the connection's proxy context,
+     // mirroring the OAuth branch below (proxyInfo?.proxy ?? null). Without this, API-key
+diff --git a/src/server/authz/routeGuard.ts b/src/server/authz/routeGuard.ts
+index ad8c36de5763bd538c45193897c4e3a3376abf06..b6401fe25e87b046302975fa26f1bc791cd348a0 100644
+--- a/src/server/authz/routeGuard.ts
++++ b/src/server/authz/routeGuard.ts
+@@ -107,6 +107,7 @@ export const LOCAL_ONLY_API_PREFIXES: ReadonlyArray<string> = [
+   // Dashboard HTML stays out of this list: a reverse proxy is not loopback, so
+   // gating the page logged the session out. The JSON API above stays local-only.
+   "/api/providers/agy-auth/apply-local", // spawns `secret-tool` through detectLocalAgyTokenRaw() and reads host-local token files (Hard Rules #15 + #17). Exact entry on purpose: the sibling import, import-bulk and zip-extract routes only parse what the request carries, and tunnel-served dashboards use them.
++  "/api/providers/agy-auth/acp-login/", // starts and finishes `agy acp --login` (open-sse/services/agyCliLogin.ts): a child process that must outlive the start request to hand over the link, then read the code. Prefix on purpose — start and complete spawn/hold it (Hard Rules #15 + #17).
+   "/api/providers/cursor/agent-availability", // credential-free dashboard-nudge check: spawns `cursor-agent status --format json` via checkCursorAgentAvailability()/getCachedCursorAgentAvailability() (src/lib/cursor/renewal.ts) — RCE-via-tunnel surface (Hard Rules #15 + #17). Narrow-scoped like /login and /refresh-cursor, not the whole /api/providers/ tree. Placed under /api/providers/ rather than /api/oauth/ because /api/oauth/ is PUBLIC-classified and never reaches this LOCAL_ONLY gate.
+   "/api/providers/mistral-vibe/runtime-status", // probes local `vibe` / `vibe-acp` runtime via getCliRuntimeStatus("mistral-vibe") and checks $VIBE_HOME/.env presence (Hard Rules #15 + #17).
+   "/api/modality-bridge/video/", // Video Bridge status + extraction broker; fixed ffmpeg/ffprobe subprocesses, strict loopback only (Hard Rules #15 + #17)
+diff --git a/src/shared/constants/spawnCapablePrefixes.ts b/src/shared/constants/spawnCapablePrefixes.ts
+index 74ce03c691ec509604ba234a38ec9cd15f5d2dca..f26a1e240e13c4901d37672fad9fc2883c5ba77a 100644
+--- a/src/shared/constants/spawnCapablePrefixes.ts
++++ b/src/shared/constants/spawnCapablePrefixes.ts
+@@ -111,6 +111,7 @@ export const SPAWN_CAPABLE_PATTERNS: ReadonlyArray<RegExp> = [
+   /^\/api\/providers\/cursor\/agent-availability\/?$/, // static path (no dynamic segment), but kept in this array alongside its /api/providers/ siblings rather than the flat SPAWN_CAPABLE_PREFIXES array — spawns cursor-agent status via checkCursorAgentAvailability()/getCachedCursorAgentAvailability() (Hard Rules #15 + #17)
+   /^\/api\/providers\/mistral-vibe\/runtime-status\/?$/, // probes local `vibe` / `vibe-acp` runtime via getCliRuntimeStatus("mistral-vibe") (Hard Rules #15 + #17)
+   /^\/api\/providers\/agy-auth\/apply-local\/?$/, // static path kept with its /api/providers/ siblings, like cursor/agent-availability above — spawns `secret-tool` via detectLocalAgyTokenRaw() (Hard Rules #15 + #17)
++  /^\/api\/providers\/agy-auth\/acp-login(\/.*)?$/, // static path, same family — starts and finishes `agy acp --login` via agyCliLogin.ts (Hard Rules #15 + #17)
+   /^\/api\/providers\/[^/]+\/chatgpt-web-codex-doctor\/?$/, // spawns via getTunnelRuntimeStatus() → spawnSync("...","runtimes status") (open-sse/executors/chatgpt-web-codex/tunnelClient.ts). Mirrors LOCAL_ONLY_API_PATTERNS in routeGuard.ts; keep the two in sync (GHSA-9q3h-mjm5-f4gj).
+   // S-01 (#15159): web-provider validation spawns `<bin> acp --agent-type summarizer`.
+   // Mirrors LOCAL_ONLY_API_PATTERNS (every LOCAL_ONLY pattern must have a twin here).
+diff --git a/open-sse/handlers/imageGeneration.ts b/open-sse/handlers/imageGeneration.ts
+index 0d2ac4ddecb90a8c4b5c76c7adbb634981a3dc36..950c1edc5a556ee622628f57fa4afabb671cc285 100644
+--- a/open-sse/handlers/imageGeneration.ts
++++ b/open-sse/handlers/imageGeneration.ts
+@@ -1,3 +1,4 @@
++import { isAgyAcpConnection } from "../services/agyTransport.ts";
+ import { applyOpenRouterRouting } from "../services/openRouterRouting.ts";
+ import { randomUUID } from "crypto";
+ import { falSelectionEndpoint, isLegacyFalEndpoint } from "../config/falEndpoint.ts";
+@@ -505,6 +506,10 @@ export async function handleImageGeneration({
+     };
+   }
+
++  if (isAgyAcpConnection({ provider }) ||
++      isAgyAcpConnection({ provider, providerSpecificData: credentials?.providerSpecificData })) {
++    return { success: false, status: 403, error: "Antigravity images are unavailable on ACP." };
++  }
+   if (provider === "openrouter") {
+     const routing = await applyOpenRouterRouting(body, "image");
+     if ("error" in routing) return { success: false, ...routing };
+diff --git a/src/app/api/oauth/[provider]/[action]/route.ts b/src/app/api/oauth/[provider]/[action]/route.ts
+index 0ed2443c4673d044a1481ea0b57c3a7d70252ee5..7700e7c78a07dfd32ff9dbf97e17b2d434e29b52 100755
+--- a/src/app/api/oauth/[provider]/[action]/route.ts
++++ b/src/app/api/oauth/[provider]/[action]/route.ts
+@@ -1,3 +1,4 @@
++import { isAgyAcpConnection } from "@omniroute/open-sse/services/agyTransport.ts";
+ import { NextResponse } from "next/server";
+ import { timingSafeEqual } from "crypto";
+ import {
+@@ -191,6 +192,9 @@ export async function GET(
+
+   try {
+     const { provider, action } = await params;
++    if (isAgyAcpConnection({ provider })) {
++      return NextResponse.json({ error: "Use CLI sign-in on the ACP transport." }, { status: 409 });
++    }
+     const { searchParams } = new URL(request.url);
+
+     if (action === "authorize") {
+@@ -461,6 +465,9 @@ export async function POST(
+
+   try {
+     const { provider, action } = await params;
++    if (isAgyAcpConnection({ provider })) {
++      return NextResponse.json({ error: "Use CLI sign-in on the ACP transport." }, { status: 409 });
++    }
+
+     // Phase 1 hotfix (2026-05-29): retired PKCE flows return 410 Gone before
+     // body parsing. Devin CLI `poll-callback` is permanently retired;
+diff --git a/src/app/api/oauth/[provider]/import-export/route.ts b/src/app/api/oauth/[provider]/import-export/route.ts
+index 6036342f4a6758f8ea59aed4d40c7f7531d3dc73..1ee1387ec719d4bfde1a128a49f335ef54bb8e17 100644
+--- a/src/app/api/oauth/[provider]/import-export/route.ts
++++ b/src/app/api/oauth/[provider]/import-export/route.ts
+@@ -1,3 +1,4 @@
++import { isAgyAcpConnection } from "@omniroute/open-sse/services/agyTransport.ts";
+ import { NextResponse } from "next/server";
+ import { z } from "zod";
+ import { finalizeTokens } from "@/lib/oauth/providers";
+@@ -92,6 +93,9 @@ export async function POST(
+   if (authResponse) return authResponse;
+
+   const { provider } = await params;
++  if (isAgyAcpConnection({ provider })) {
++    return NextResponse.json({ error: "Use CLI sign-in on the ACP transport." }, { status: 409 });
++  }
+   if (!PASTE_CREDENTIAL_PROVIDERS.has(provider)) {
+     return NextResponse.json(
+       {
+diff --git a/src/app/api/oauth/[provider]/paste-credentials/route.ts b/src/app/api/oauth/[provider]/paste-credentials/route.ts
+index ad1cf15f257395767a246a29d9d8645959f82f71..e05274ac1033f89e87f51023c88eb12718894e69 100644
+--- a/src/app/api/oauth/[provider]/paste-credentials/route.ts
++++ b/src/app/api/oauth/[provider]/paste-credentials/route.ts
+@@ -1,3 +1,4 @@
++import { isAgyAcpConnection } from "@omniroute/open-sse/services/agyTransport.ts";
+ import { NextResponse } from "next/server";
+ import { finalizeTokens } from "@/lib/oauth/providers";
+ import { persistOAuthConnection } from "@/lib/oauth/connectionPersistence";
+@@ -33,6 +34,9 @@ export async function POST(
+
+   try {
+     const { provider } = await params;
++    if (isAgyAcpConnection({ provider })) {
++      return NextResponse.json({ error: "Use CLI sign-in on the ACP transport." }, { status: 409 });
++    }
+
+     let rawBody: unknown;
+     try {
+diff --git a/src/app/api/providers/agy-auth/apply-local/route.ts b/src/app/api/providers/agy-auth/apply-local/route.ts
+index a57daa0c334b2fb8cb578f80086730a6e1e32eb5..444caf1e744e1d43bf3950b6247439d20ebda6db 100644
+--- a/src/app/api/providers/agy-auth/apply-local/route.ts
++++ b/src/app/api/providers/agy-auth/apply-local/route.ts
+@@ -1,3 +1,4 @@
++import { isAgyAcpConnection } from "@omniroute/open-sse/services/agyTransport.ts";
+ import { NextResponse } from "next/server";
+ import { requireManagementAuth } from "@/lib/api/requireManagementAuth";
+ import {
+@@ -29,6 +30,9 @@ function sanitizeConnectionForResponse(connection: Record<string, unknown>) {
+ export async function POST(request: Request) {
+   const authError = await requireManagementAuth(request);
+   if (authError) return authError;
++  if (isAgyAcpConnection({ provider: "agy" })) {
++    return NextResponse.json({ error: "Use CLI sign-in on the ACP transport." }, { status: 409 });
++  }
+
+   const auditContext = getAuditRequestContext(request);
+
+diff --git a/src/app/api/providers/agy-auth/import-bulk/route.ts b/src/app/api/providers/agy-auth/import-bulk/route.ts
+index 4d550da41766d37ad1122b70008586b2af5b0cf5..70b4ee76132b69bfb0394d3651e1122642f7824b 100644
+--- a/src/app/api/providers/agy-auth/import-bulk/route.ts
++++ b/src/app/api/providers/agy-auth/import-bulk/route.ts
+@@ -1,3 +1,4 @@
++import { isAgyAcpConnection } from "@omniroute/open-sse/services/agyTransport.ts";
+ import { NextResponse } from "next/server";
+ import { requireManagementAuth } from "@/lib/api/requireManagementAuth";
+ import {
+@@ -28,6 +29,9 @@ function sanitizeConnectionForResponse(connection: Record<string, unknown>) {
+ export async function POST(request: Request) {
+   const authError = await requireManagementAuth(request);
+   if (authError) return authError;
++  if (isAgyAcpConnection({ provider: "agy" })) {
++    return NextResponse.json({ error: "Use CLI sign-in on the ACP transport." }, { status: 409 });
++  }
+
+   const auditContext = getAuditRequestContext(request);
+
+diff --git a/src/app/api/providers/agy-auth/import/route.ts b/src/app/api/providers/agy-auth/import/route.ts
+index 95d5c5c399f0fdc7b1f2f84e7364bbe0f4c352df..80281c7d1c83c66a7c2ec42916423e43429c66f2 100644
+--- a/src/app/api/providers/agy-auth/import/route.ts
++++ b/src/app/api/providers/agy-auth/import/route.ts
+@@ -1,3 +1,4 @@
++import { isAgyAcpConnection } from "@omniroute/open-sse/services/agyTransport.ts";
+ import { NextResponse } from "next/server";
+ import { requireManagementAuth } from "@/lib/api/requireManagementAuth";
+ import {
+@@ -28,6 +29,9 @@ function sanitizeConnectionForResponse(connection: Record<string, unknown>) {
+ export async function POST(request: Request) {
+   const authError = await requireManagementAuth(request);
+   if (authError) return authError;
++  if (isAgyAcpConnection({ provider: "agy" })) {
++    return NextResponse.json({ error: "Use CLI sign-in on the ACP transport." }, { status: 409 });
++  }
+
+   const auditContext = getAuditRequestContext(request);
+
+diff --git a/src/lib/oauth/utils/cliProxyAuthImport.ts b/src/lib/oauth/utils/cliProxyAuthImport.ts
+index 8121c9d100463de37e1ac7871304ff9ed1ac154f..bb37d55a0cb6b4cdf375f22f493fc7edd15c4af6 100644
+--- a/src/lib/oauth/utils/cliProxyAuthImport.ts
++++ b/src/lib/oauth/utils/cliProxyAuthImport.ts
+@@ -1,3 +1,4 @@
++import { isAgyAcpConnection } from "@omniroute/open-sse/services/agyTransport.ts";
+ /**
+  * #1934: import OAuth credentials saved by CLIProxyAPI (router-for-me/CLIProxyAPI)
+  * from its config dir (`~/.cli-proxy-api/`) so users don't have to re-login every
+@@ -76,7 +77,7 @@ export function parseCliProxyAuthRecord(raw: unknown, now: number = 0): ParsedCl
+   const type = asString(record.type)?.toLowerCase();
+   if (!type) return null;
+   const provider = CLIPROXY_TYPE_TO_PROVIDER[type];
+-  if (!provider) return null;
++  if (!provider || isAgyAcpConnection({ provider })) return null;
+   const accessToken = asString(record.access_token);
+   if (provider === "muse-code") {
+     const dcaToken =
+diff --git a/src/sse/services/auth.ts b/src/sse/services/auth.ts
+index 41e87a7282bfb39278d8c78d981e28d12976b82f..d311f6e25128a037ae005d4912c6e4b2c3c40394 100644
+--- a/src/sse/services/auth.ts
++++ b/src/sse/services/auth.ts
+@@ -1,3 +1,4 @@
++import { isAgyAcpConnection } from "@omniroute/open-sse/services/agyTransport.ts";
+ import { shouldAbortFallbackOnCodeBuddyRestriction } from "@omniroute/open-sse/config/providerErrorRules.ts";
+ import { selectedAstraCatalog, refreshAstraCatalog } from "./astraInventory.ts";
+ import {
+@@ -2825,6 +2826,7 @@ export async function getProviderCredentialsWithQuotaPreflight(
+   requestedModel: string | null = null,
+   options: CredentialSelectionOptions = {}
+ ) {
++  if (options.serviceKind === "image" && isAgyAcpConnection({ provider })) return null;
+   // Credits-first requests intentionally skip both cached quota cutoffs and live
+   // usage preflight. The user inference itself is the one credit-bearing request;
+   // probing normal quota first would spend up to two extra credit calls.

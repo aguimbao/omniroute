@@ -135,6 +135,20 @@ if $is_test {
 } else {
   pitchfork start ...$force_args omniroute-redis omniroute-app
 }
+
+let app = $"($prefix)-app"
+let deadline = (date now) + 5min
+loop {
+  if (date now) >= $deadline { error make {msg: 'Timed out waiting for provisioning'} }
+  if ((podman exec $app test -f /tmp/provision.failed | complete).exit_code == 0) {
+    error make {msg: 'Provisioning failed; keep traffic stopped'}
+  }
+  if ((podman exec $app test -f /tmp/provision.done | complete).exit_code == 0) {
+    podman healthcheck run $app
+    break
+  }
+  sleep 1sec
+}
 '''
 
 [tasks.down]
@@ -335,24 +349,6 @@ let test_result = try {
     mise run setup --build --no-cache --test
   }
   mise run up --test --force-restart
-  print "[test] stack up — waiting for healthcheck"
-  podman healthcheck run omniroute-test-app
-  print "[test] stack healthy — waiting for provisioning"
-  mut prov_done = false
-  for _ in 1..45 {
-    if ((podman exec omniroute-test-app test -f /tmp/provision.failed | complete).exit_code == 0) {
-      error make { msg: "provisioning failed inside container" }
-    }
-    if ((podman exec omniroute-test-app test -f /tmp/provision.done | complete).exit_code == 0) {
-      $prov_done = true
-      break
-    }
-    sleep 1sec
-  }
-  if not $prov_done {
-    error make { msg: "provisioning timed out after 45s" }
-  }
-  print "[test] provisioning healthy"
   0
 } catch {|err|
   print -e $"[test] failed: ($err.msg)"

@@ -1,7 +1,7 @@
-export const stock = '07315b10ac3293c54187b125a8041b097937bd19'
+export const stock = '1644dcc888f310047d4938f003ea535579475485'
 export const base = 'bacce96f586325dcfd8a0b0b4b44f97c9ee83795'
 export const pr = 'e25a1cc756b446dfdb323ba0eb9b76cce403db2e'
-const pin = 'docker.io/cheaperinference/omniroute:3.8.55@sha256:92329fb56a0bc7f938e6919e53c678f925e88f6f2933de96b8a36373104d1ac1'
+const pin = 'docker.io/cheaperinference/omniroute:3.8.56@sha256:8ec985a2da33731839d8c19810cc19736aee9907ef3869800e167918c090aded'
 const containerfile = path self ../Containerfile
 const dispatch = path self dispatch.patch
 const native_patch = path self native.patch
@@ -19,17 +19,19 @@ def checkout [repo: string, dest: string, scratch: string] {
     error make {msg: 'Upstream PR diff checksum mismatch'}
   }
   ^git read-tree $stock
-  ^git apply --cached --exclude=open-sse/executors/antigravity.ts $pr_patch
-  (^git restore $"--source=($stock)" --staged -- open-sse/config/antigravityUpstream.ts
-    open-sse/executors/antigravity/executeAttempt.ts open-sse/executors/antigravityUpstreamError.ts
-    open-sse/services/antigravityProjectBootstrap.ts open-sse/services/antigravityPromptCloak.ts
-    tests/unit/antigravity-discovery-bootstrap.test.ts tests/unit/antigravity-generation-endpoint.test.ts
-    tests/unit/antigravity-onboard-lro-polling.test.ts tests/unit/antigravity-prompt-cloak.test.ts
-    tests/unit/antigravity-prompt-cloak-integration.test.ts)
+  # Take only ACP modules, tests and unchanged integration hunks from the pinned PR.
+  (^git apply --cached
+    '--include=open-sse/*/agy*' --include=open-sse/utils/registeredDataDir.ts
+    --include=open-sse/services/usage/antigravityWeeklyQuota.ts --include=open-sse/services/usage/quota.ts
+    '--include=src/app/(dashboard)/*' '--include=src/app/api/providers/*/test/agyAcpHealth.ts'
+    '--include=src/app/api/providers/agy-auth/*' --include=src/lib/db/core.ts
+    --include=src/lib/oauth/utils/agyAcpAccounts.ts --include=src/lib/usage/providerLimits/quotaNormalize.ts
+    --include=src/shared/discovery/degradedCause.ts --include=src/shared/validation/schemas/auth.ts
+    --include=scripts/check/check-route-guard-membership.ts '--include=tests/unit/agy-*' $pr_patch)
   ^git apply --cached $dispatch $native_patch
   let candidate = (^git write-tree | str trim)
   print $"Scoped candidate ($candidate)"
-  if $candidate != 'f96d4ef3704c53d7f29c61ae8dfdf01c5b5e09ed' {
+  if $candidate != '95dc1ccdea95062d7e5b24fccc1561e0fc8c210f' {
     error make {msg: 'Scoped candidate tree mismatch'}
   }
   ^git diff --binary --full-index --no-renames --cached $stock out> $scoped
