@@ -130,6 +130,21 @@ export def load-catalog [file: path] {
   $c
 }
 
+export def stack-catalog [runtime: path, --production] {
+  let public = ($runtime | path join catalog.toml)
+  let base = (load-catalog $public)
+  assert ('agyPingHomes' not-in ($base.settings? | default {})) 'Never put agy homes in the public catalog'
+  let private = ($runtime | path join private)
+  if not $production or ($private | path type) == null { return $public }
+  assert (($private | path type) == dir) 'Expected a private catalog directory'
+  assert ((^stat -c '%a:%u' $private | str trim) == $"700:(^id -u | str trim)") 'Private catalog directory must be owned by this user with mode 0700'
+  let file = ($private | path join catalog.toml)
+  let enrolled = (load-catalog $file)
+  assert ('agyPingHomes' in ($enrolled.settings? | default {})) 'Missing private agy enrollment'
+  assert (($enrolled | reject settings.agyPingHomes) == $base) 'Private catalog differs from public policy'
+  $file
+}
+
 export def check-removals [connections: list, allowed: list, noauth: list, confirmed: list] {
   for conn in $connections {
     if $conn.isActive? == true and $conn.provider not-in $allowed and $conn.provider not-in $noauth and $conn.provider not-in $confirmed {

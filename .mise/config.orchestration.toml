@@ -10,7 +10,7 @@ flag "-n --no-cache" help="Bypass cache for local image build"
 flag "-t --test" help="Use test isolated stack (omniroute-test-*)"
 '''
 run = '''
-const OMNIROUTE_IMAGE = "ghcr.io/aguimbao/omniroute:2.1.0@sha256:1a6dd4228dcb09f2e69d7237a80fdc24d2417a40ea12205376af0ecca240aad5"
+const OMNIROUTE_IMAGE = "ghcr.io/aguimbao/omniroute:2.2.0@sha256:0ef08f20686cc991009eaee79d3422f7d69f4a44f006740ba7f92d961ee1e3e8"
 
 let build_requested = (($env.usage_build? | default "false") == "true")
 let no_cache = (($env.usage_no_cache? | default "false") == "true")
@@ -67,10 +67,9 @@ if ((podman network inspect $network | complete).exit_code != 0) {
 
 [tasks.validate-catalog]
 description = 'Validate the runtime catalog without loading credentials or starting the stack'
-run = "nu --no-config-file -c 'use catalog.nu [load-catalog]; load-catalog runtime/catalog.toml | ignore'"
+run = "nu --no-config-file -c 'use catalog.nu [stack-catalog]; stack-catalog runtime --production | ignore'"
 
 [tasks.up]
-depends = ['validate-catalog']
 description = 'Start prepared stack daemons via pitchfork'
 shell = 'nu -c'
 usage = '''
@@ -80,6 +79,8 @@ flag "-f --force-restart" help="Restart daemons if already running"
 run = '''
 
 let is_test = (($env.usage_test? | default "false") == "true")
+use catalog.nu [stack-catalog]
+stack-catalog runtime --production=(not $is_test) | ignore
 let is_force = (($env.usage_force_restart? | default "false") == "true")
 let force_args = if $is_force { ["--force"] } else { [] }
 let prefix = if $is_test { "omniroute-test" } else { "omniroute" }

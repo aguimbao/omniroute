@@ -171,10 +171,10 @@ mount a file read-only and set `OMNIROUTE_CATALOG` to its container path. Missin
 invalid explicit files fail startup. Revert the file and restart to roll back selections;
 this does not reactivate accounts or undo stored overrides.
 
-The [3.8.56 policy](agy/policy.toml) is a test fixture until activation. Add its two tables to
-`runtime/catalog.toml` only alongside the verified new `OMNIROUTE_IMAGE` pin, after traffic
-approval. Run setup before starting either stack. The 2.1.0 validator rejects these tables.
-Removing them later does not undo persisted settings.
+The mounted policy requires 2.2.0. Stop the old stack and run setup before starting either
+stack with this checkout. The 2.1.0 validator rejects these tables. Removing them later does
+not undo persisted settings. The tagged 2.2.0 image predates the mounted policy; subsequent
+builds include it by default, including Codex auto-ping. Obtain traffic approval before startup.
 
 - Sidebar `all` matches the dashboard preset: reset hidden items, sections, labels and ordering.
   Independently disabled features such as Radar remain hidden. Browser pins are untouched.
@@ -185,9 +185,14 @@ Removing them later does not undo persisted settings.
   This enables real quota-consuming requests, including on test stacks with real accounts;
   use only with separate traffic approval. No scheduled wakeups are configured.
   Omitting this declaration later does not turn off already saved account toggles.
-- Omit `agyPingHomes` to disable agy auto-ping. The fixture contains a synthetic home;
-  never publish real account identifiers. Only opt in reviewed personal trial homes with
-  billing off via a private mounted catalog. Recheck eligibility when plans change.
+- agy auto-ping is off by default. After separate approval, copy the public catalog to
+  `runtime/private/catalog.toml` (ignored directory mode 0700, file 0644 for container UID 1000).
+  Add only `agyPingHomes` under `[settings]` using the [synthetic example](agy/policy.toml)
+  with reviewed personal trial homes and billing off. Never put real IDs in tracked files.
+  Production validates and mounts this file read-only; tests and image builds use the public
+  catalog. An existing private directory requires a matching file. Refresh it after catalog
+  changes and recheck eligibility after sign-in or plan changes. Move the directory outside
+  the checkout to disable enrollment. Validate and restart to apply changes.
   After provisioning, the native timer checks opted-in active ACP homes every five minutes,
   including idle accounts, subject to CLI backoff. Both Gemini windows must be usable and
   either exactly full. Each check can send one isolated short turn on the first selected
