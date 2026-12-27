@@ -1,5 +1,5 @@
 use std/assert
-use ../catalog.nu [load-catalog validate-catalog check-removals]
+use ../catalog.nu [load-catalog validate-catalog check-removals stack-catalog]
 const file = path self ../runtime/catalog.toml
 assert error { load-catalog ($file | path join missing) }
 let actual = (load-catalog $file)
@@ -158,6 +158,24 @@ assert equal $removal.exit_code 0 $removal.stderr
 
 const policy_file = path self ../agy/policy.toml
 let candidate = (validate-catalog ($actual | merge (open $policy_file)))
+let runtime = (mktemp -d)
+try {
+    let public = ($runtime | path join catalog.toml)
+    let private = ($runtime | path join private catalog.toml)
+    cp $file $public
+    assert equal (stack-catalog $runtime --production) $public
+    mkdir ($private | path dirname)
+    ^chmod 0700 ($private | path dirname)
+    assert error { stack-catalog $runtime --production }
+    let enrolled = ($actual | upsert settings (($actual.settings? | default {}) | insert agyPingHomes [aaaaaaaaaaaaaaaa]))
+    $enrolled | to toml | save --raw $private
+    assert equal (stack-catalog $runtime --production) $private
+    assert equal (stack-catalog $runtime) $public
+    $enrolled | update deactivate [stale] | to toml | save --raw --force $private
+    assert error { stack-catalog $runtime --production }
+    $enrolled | to toml | save --raw --force $public
+    assert error { stack-catalog $runtime }
+} finally { rm --recursive --force $runtime }
 for bad in [{featureFlags: {RADAR_ENABLED: 'false'}} {featureFlags: {UNSUPPORTED: true}}] {
     assert error { validate-catalog ($fixture_catalog | merge $bad) }
 }

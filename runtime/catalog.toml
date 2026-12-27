@@ -21,6 +21,17 @@ providers = [
   { id = 'deepseek', env = 'DEEPSEEK_API_KEY' },
 ]
 
+[settings]
+fallbackStrategy = 'fill-first'
+sessionAffinityTtlMs = 86400000
+sidebarActivePreset = 'all'
+cliCompatProviders = ['codex']
+codexAutoPing = 'all-oauth'
+
+[featureFlags]
+DISABLE_CONTEXT_WINDOW_CHECKS = true
+RADAR_ENABLED = false
+
 # Only override fields that differ from native metadata.
 [models.agy]
 'gemini-4-hydrogen-low' = {}

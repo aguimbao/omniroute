@@ -7,8 +7,10 @@ depends = ['omniroute-redis']
 dir = '.'
 ready_cmd = 'podman healthcheck run omniroute-app'
 run = '''
-nu -c '
-podman run --pull=never --replace --name omniroute-app --network omniroute-net --stop-timeout 40 --health-cmd "node healthcheck.mjs" --health-interval 30s --health-timeout 5s --health-retries 3 --health-start-period 180s -e NODE_ENV=production -e DATA_DIR=/app/data -e AGY_CLI_TRANSPORT=acp -e REDIS_URL=redis://omniroute-redis:6379 -e OMNIROUTE_RESTORE_CONNECTIONS=true -e LIVE_WS_HOST=0.0.0.0 -e LIVE_WS_ALLOWED_ORIGINS=http://localhost:20128,http://127.0.0.1:20128 -p 127.0.0.1:20128:20128 -p 127.0.0.1:20132:20132 -v omniroute-app-data:/app/data -v omniroute-agy-cache:/cache:ro -e OMNIROUTE_CATALOG=/app/catalog.toml -v $"($env.PWD)/runtime/catalog.toml:/app/catalog.toml:ro,Z" -v $"($env.PWD)/runtime/fnox.omniroute.toml:/app/fnox.toml:ro,Z" --secret omniroute-proton-pass-pat,type=env,target=PROTON_PASS_PERSONAL_ACCESS_TOKEN localhost/omniroute:latest
+nu --no-config-file -c '
+use catalog.nu [stack-catalog]
+let catalog = (stack-catalog ($env.PWD | path join runtime) --production)
+podman run --pull=never --replace --name omniroute-app --network omniroute-net --stop-timeout 40 --health-cmd "node healthcheck.mjs" --health-interval 30s --health-timeout 5s --health-retries 3 --health-start-period 180s -e NODE_ENV=production -e DATA_DIR=/app/data -e AGY_CLI_TRANSPORT=acp -e REDIS_URL=redis://omniroute-redis:6379 -e OMNIROUTE_RESTORE_CONNECTIONS=true -e LIVE_WS_HOST=0.0.0.0 -e LIVE_WS_ALLOWED_ORIGINS=http://localhost:20128,http://127.0.0.1:20128 -p 127.0.0.1:20128:20128 -p 127.0.0.1:20132:20132 -v omniroute-app-data:/app/data -v omniroute-agy-cache:/cache:ro -e OMNIROUTE_CATALOG=/app/catalog.toml -v $"($catalog):/app/catalog.toml:ro,Z" -v $"($env.PWD)/runtime/fnox.omniroute.toml:/app/fnox.toml:ro,Z" --secret omniroute-proton-pass-pat,type=env,target=PROTON_PASS_PERSONAL_ACCESS_TOKEN localhost/omniroute:latest
 '
 '''
 
