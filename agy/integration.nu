@@ -25,7 +25,8 @@ def start [mode: string, app: string, cache: string, stock: string, redis: strin
     error make {msg: 'Redis did not become ready'}
   }
 
-  let args = [--init --network $"container:($cache)" --name $app --stop-timeout 40 -v $"($av):/app/data" -e REDIS_URL=redis://127.0.0.1:6379 -e OMNIROUTE_RESTORE_CONNECTIONS=false]
+  let restore = ($mode == "entrypoint")
+  let args = [--init --network $"container:($cache)" --name $app --stop-timeout 40 -v $"($av):/app/data" -e REDIS_URL=redis://127.0.0.1:6379 -e $"OMNIROUTE_RESTORE_CONNECTIONS=($restore)"]
   let mode_args = (match $mode {
     'previous' => [--env-file app.env --entrypoint node $stock dev/run-standalone.mjs]
     'entrypoint' | 'rollback' => {
@@ -130,10 +131,24 @@ def main [dir: string, stock: string] {
       if $value !~ '^[a-f0-9]{64}$' { error make {msg: 'Invalid synthetic credential output'} }
       $acc | insert $name $value
     })
+    let snapshot = (with-env $credentials {
+      cd ($HERE | path join ../scripts)
+      ^node --input-type=module -e '
+        import { seal } from "./snapshot.mjs";
+        const email = "acp@example.invalid";
+        const cliState = Buffer.from(JSON.stringify({id_token_email: email, token: {refresh_token: "synthetic"}})).toString("base64");
+        process.stdout.write(seal({
+          version: 1,
+          agyAcp: [{version: 1, email, name: "Offline ACP", cliState, isActive: false}],
+          codex: [{email: "codex@example.invalid", name: "Offline Codex", isActive: false,
+            accessToken: "synthetic-access", refreshToken: "synthetic-refresh", idToken: null,
+            expiresAt: null, workspaceId: null, chatgptUserId: null}],
+        }, process.env.STORAGE_ENCRYPTION_KEY));'
+    })
     $credentials | transpose name value | each {|row| $"($row.name)=($row.value)(char nl)" } | str join | save --raw app.env
     {
       secrets: { PROTON_PASS_CREDENTIALS: { default: 'false' } }
-      profiles: { omniroute: { secrets: ($credentials | items {|name, value| { $name: { default: $value } }} | into record) } }
+      profiles: { omniroute: { secrets: ($credentials | insert OMNIROUTE_CONNECTIONS $snapshot | items {|name, value| { $name: { default: $value } }} | into record) } }
     } | to toml | save --raw fnox.toml
     # Exercise the mounted override independently of the release-time provider selection.
     let selection = {

@@ -37,7 +37,7 @@ def main [source: string, executable: string] {
       }
     }
     cp ($upstream | path join lib agy-mcp-server.mjs) $work
-    cp ($REPO | path join scripts agy-state.mjs) ($REPO | path join scripts export-connections.mjs) ($work | path join src)
+    cp ($REPO | path join scripts snapshot.mjs) ($REPO | path join scripts agy-state.mjs) ($REPO | path join scripts export-connections.mjs) ($work | path join src)
     cp ($src | path join src lib oauth utils agyAcpAccounts.ts) ($work | path join src)
     for name in [native.mjs tool-check.mjs oci-runner.mjs restore.mjs restore.test.mjs] {
       cp ($HERE | path join $name) ($work | path join src)

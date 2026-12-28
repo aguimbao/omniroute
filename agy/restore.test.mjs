@@ -16,7 +16,7 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { mergeConnections } from "./agy-state.mjs";
+import { seal, unseal } from "./snapshot.mjs";
 
 // Exercise the pinned PR's real account creator and cleanup without starting a router.
 const rows = [];
@@ -44,7 +44,7 @@ registerHooks({
     return next(specifier, context);
   },
 });
-const { restoreAcp } = await import("./restore.mjs");
+const { restoreAcp, restoreSnapshot } = await import("./restore.mjs");
 const { persistAgyAcpConnection } = await import("./agyAcpAccounts.ts");
 const dir = mkdtempSync(join(tmpdir(), "agy-recovery-"));
 try {
@@ -67,29 +67,31 @@ try {
   ).run(email, JSON.stringify(psd));
   db.close();
   const exporter = fileURLToPath(new URL("./export-connections.mjs", import.meta.url));
-  const run = (...args) =>
-    JSON.parse(
-      execFileSync(process.execPath, ["--no-warnings", exporter, ...args], {
-        env: { DATA_DIR: dir },
-        stdio: ["ignore", "pipe", "pipe"],
-      }),
-    );
-  assert.equal(run().agyAcp, undefined);
-  const fresh = run("--include-acp");
-  const legacy = { agy: [{ refreshToken: "legacy" }] };
-  const merged = mergeConnections(legacy, fresh);
-  assert.deepEqual(merged.agy, legacy.agy);
-  assert.deepEqual(mergeConnections(legacy, { ...fresh, agy: [] }).agy, legacy.agy);
-  assert.deepEqual(merged.codex, fresh.codex);
-  assert.deepEqual(mergeConnections(merged, fresh), merged);
-  const [account] = merged.agyAcp;
+  const exportSnapshot = () =>
+    execFileSync(process.execPath, ["--no-warnings", exporter], {
+      env: { DATA_DIR: dir, STORAGE_ENCRYPTION_KEY: "fixture" },
+      stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8",
+    });
+  const value = exportSnapshot();
+  assert.ok(!value.includes("synthetic"));
+  const saved = unseal(value, "fixture");
+  const [account] = saved.agyAcp;
+  const sealed = seal({ version: 1, ...saved, codex: [] }, "fixture");
+  assert.deepEqual(unseal(sealed, "fixture").agyAcp, [account]);
+  assert.throws(() => unseal(sealed, "wrong"));
+  assert.throws(() => unseal(sealed.slice(0, -4), "fixture"));
   assert.deepEqual(account, {
     version: 1,
     name: "Fixture",
+    isActive: true,
     email,
     cliState: Buffer.from(raw).toString("base64"),
   });
-  const restore = (accounts, local = rows) => restoreAcp(accounts, local, persistAgyAcpConnection);
+  const restore = (accounts, local = rows) =>
+    restoreAcp(accounts, local, persistAgyAcpConnection, (_, fields) =>
+      Object.assign(local[0], fields),
+    );
   for (const bad of [{ version: 2 }, { cliState: "%%%" }, { email: "other@example.invalid" }]) {
     await assert.rejects(restore([{ ...account, ...bad }]));
   }
@@ -117,17 +119,51 @@ try {
   row.testStatus = "expired";
   const newer = raw.replace("synthetic", "newer");
   writeFileSync(restored, newer);
-  assert.equal(await restore([account]), 0);
+  assert.equal(await restore([account]), 1);
   assert.equal(readFileSync(restored, "utf8"), newer);
-  assert.equal(row.isActive, false);
-  rmSync(restored);
-  await assert.rejects(restore([account]));
+  assert.equal(row.isActive, true);
+  rmSync(file(dest, row.providerSpecificData.agyHome));
+  assert.equal(await restore([account]), 1);
+  assert.equal(readFileSync(file(dest, row.providerSpecificData.agyHome), "utf8"), raw);
+  assert.equal(saved.codex.length, 1);
+  assert.deepEqual(saved.agyAcp, [account]);
+  const pending = join(dir, ".provision-pending");
+  writeFileSync(pending, "");
+  assert.throws(exportSnapshot);
+  rmSync(pending);
+  const connections = new Map();
+  const store = {
+    getProviderConnections: async () => [...connections.values()],
+    createProviderConnection: (data) => {
+      const row = { ...data, id: String(connections.size + 1) };
+      connections.set(row.id, row);
+      return row;
+    },
+    updateProviderConnection: (id, fields) => Object.assign(connections.get(id), fields),
+    deleteProviderConnection: (id) => connections.delete(id),
+    persistAgyAcpConnection,
+  };
+  globalThis.insertFixture = store.createProviderConnection;
+  const sync = (v) => restoreSnapshot(v, "fixture", store);
+  await sync(value);
+  assert.equal(connections.size, 2);
+  const agy = connections.get("1");
+  const homeBefore = agy.providerSpecificData.agyHome;
+  connections.get("2").refreshToken = "rotated";
+  await sync(value);
+  assert.equal(connections.get("2").refreshToken, "synthetic");
+  assert.equal(agy.providerSpecificData.agyHome, homeBefore);
+  await assert.rejects(sync("{}"));
+  assert.equal(connections.size, 2);
+  await sync(seal({ version: 1, codex: [], agyAcp: [] }, "fixture"));
+  assert.equal(connections.size, 0);
+  assert.equal(readFileSync(file(dest, homeBefore), "utf8"), raw);
   chmodSync(file(src, id), 0o644);
-  assert.throws(() => run("--include-acp"));
+  assert.throws(exportSnapshot);
   rmSync(file(src, id));
   symlinkSync(exporter, file(src, id));
-  assert.throws(() => run("--include-acp"));
-  console.log("PASS synthetic ACP export, merge, PR registration, cleanup and restore guards");
+  assert.throws(exportSnapshot);
+  console.log("PASS synthetic ACP export, seal, PR registration, cleanup and restore guards");
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

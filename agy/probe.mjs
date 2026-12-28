@@ -230,6 +230,29 @@ if (phase === "fixture") {
     assert.ok(settings.modelVisibilityAllowlist.includes("agy/gemini-4-hydrogen-low"));
   }
   if (phase === "candidate") {
+    const db = new DatabaseSync(data + "/storage.sqlite", { readOnly: true });
+    try {
+      const rows = db
+        .prepare(`SELECT provider, is_active, provider_specific_data,
+        refresh_token LIKE 'enc:v1:%' AS encrypted FROM provider_connections
+        WHERE auth_type='oauth' ORDER BY provider`)
+        .all();
+      assert.deepEqual(
+        rows.map((row) => [row.provider, row.is_active]),
+        [
+          ["agy", 0],
+          ["codex", 0],
+        ],
+      );
+      assert.equal(rows[1].encrypted, 1);
+      const { agyHome } = JSON.parse(rows[0].provider_specific_data);
+      assert.match(agyHome, /^[a-f0-9]{16}$/);
+      const file = `${data}/agy-homes/${agyHome}/.gemini/antigravity-cli/antigravity-oauth-token`;
+      assert.equal(JSON.parse(readFileSync(file, "utf8")).id_token_email, "acp@example.invalid");
+      assert.ok(!existsSync(data + "/.provision-pending"));
+    } finally {
+      db.close();
+    }
     for (const provider of ["agy", "antigravity"]) {
       for (const action of [
         "authorize",

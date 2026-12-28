@@ -48,11 +48,15 @@ export function exportAcp(db, dataDir) {
     const psd = JSON.parse(row.provider_specific_data || "{}") ?? {};
     if (psd.transport !== "acp" && psd.authMethod !== "acp-login") continue;
     check(psd.transport === "acp" && psd.authMethod === "acp-login" && psd.clientProfile === "cli");
-    check(
-      !row.has_tokens && row.is_active === 1 && !["expired", "banned"].includes(row.test_status),
-    );
+    check(!row.has_tokens && [0, 1].includes(row.is_active));
     const cliState = readSignIn(join(dataDir, "agy-homes"), psd.agyHome, row.email);
-    accounts.push({ version: 1, email: row.email, name: row.name || row.email, cliState });
+    accounts.push({
+      version: 1,
+      email: row.email,
+      name: row.name || row.email,
+      isActive: !!row.is_active,
+      cliState,
+    });
   }
   validate(accounts);
   return accounts;
@@ -61,7 +65,7 @@ export function exportAcp(db, dataDir) {
 export function validate(accounts) {
   check(Array.isArray(accounts));
   const seen = new Set();
-  return accounts.map(({ version, email, name, cliState }) => {
+  return accounts.map(({ version, email, name, cliState, isActive }) => {
     check(
       version === 1 && typeof email === "string" && typeof name === "string" && name.length <= 256,
     );
@@ -72,23 +76,6 @@ export function validate(accounts) {
     const key = identity(raw);
     check(key === email.toLowerCase() && !seen.has(key));
     seen.add(key);
-    return { email, name, raw };
+    return { email, name, raw, isActive };
   });
-}
-
-export function mergeConnections(saved, fresh) {
-  for (const data of [saved, fresh]) {
-    check(data && typeof data === "object" && !Array.isArray(data));
-    if (Object.hasOwn(data, "agyAcp")) validate(data.agyAcp);
-  }
-  const merged = { ...saved, ...fresh };
-  if (Object.hasOwn(saved, "agy")) merged.agy = saved.agy;
-  if (fresh.agyAcp) {
-    const accounts = new Map();
-    for (const entry of [...(saved.agyAcp ?? []), ...fresh.agyAcp]) {
-      accounts.set(entry.email.toLowerCase(), entry);
-    }
-    merged.agyAcp = [...accounts.values()];
-  }
-  return merged;
 }
