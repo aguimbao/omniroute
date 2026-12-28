@@ -11,7 +11,7 @@ RUN apk add --no-cache \
     ca-certificates=20261020-r1 \
     ca-certificates-bundle=20261020-r1 \
     fuse-overlayfs=1.18-r2 \
-    git=2.98.0-r0 \
+    git=2.98.0-r1 \
     libcap-utils=2.78-r5 \
     libstdc++=16.2.0-r5 \
     podman=6.0.0-r4 \
