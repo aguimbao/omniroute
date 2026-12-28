@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createDecipheriv, scryptSync } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -18,39 +19,45 @@ function decrypt(value) {
 }
 
 const file = `${process.env.DATA_DIR ?? "/app/data"}/storage.sqlite`;
-const out = Object.create(null);
-
-if (existsSync(file)) {
+try {
+  const { seal } = await import("./snapshot.mjs");
+  const { exportAcp } = await import("./agy-state.mjs");
+  const dir = process.env.DATA_DIR;
+  if (!dir || existsSync(join(dir, ".provision-pending"))) throw Error();
   const db = new DatabaseSync(file, { readOnly: true });
-  const hasTable = db
-    .prepare("SELECT 1 FROM sqlite_master WHERE name = 'provider_connections'")
-    .get();
-  const rows = hasTable
-    ? db
-        .prepare(
-          `SELECT provider, email, access_token, refresh_token, id_token, expires_at
-           FROM provider_connections
-           WHERE auth_type = 'oauth' AND refresh_token IS NOT NULL AND refresh_token != ''
-           ORDER BY provider, priority`,
-        )
-        .all()
-    : [];
-  if (hasTable && process.argv.includes("--include-acp")) {
-    const { exportAcp } = await import("./agy-state.mjs");
-    const accounts = exportAcp(db, process.env.DATA_DIR ?? "/app/data");
-    if (accounts.length) out.agyAcp = accounts;
-  }
-  db.close();
-  for (const row of rows) {
-    if (row.provider === "agyAcp") throw Error("Reserved backup key");
-    (out[row.provider] ??= []).push({
-      email: row.email,
-      accessToken: decrypt(row.access_token),
-      refreshToken: decrypt(row.refresh_token),
-      idToken: decrypt(row.id_token),
-      expiresAt: row.expires_at,
+  if (
+    db
+      .prepare(
+        "SELECT 1 FROM provider_connections WHERE auth_type NOT IN ('oauth','apikey') OR auth_type IS NULL LIMIT 1",
+      )
+      .get()
+  )
+    throw Error();
+  const rows = db
+    .prepare(`SELECT * FROM provider_connections WHERE auth_type='oauth' ORDER BY priority`)
+    .all();
+  const agyAcp = exportAcp(db, dir);
+  const codex = rows
+    .filter((r) => r.provider === "codex")
+    .map((r) => {
+      const psd = JSON.parse(r.provider_specific_data || "{}") ?? {};
+      if (![0, 1].includes(r.is_active)) throw Error();
+      return {
+        name: r.name || r.email,
+        email: r.email,
+        isActive: !!r.is_active,
+        refreshToken: decrypt(r.refresh_token),
+        accessToken: decrypt(r.access_token),
+        idToken: decrypt(r.id_token),
+        expiresAt: r.expires_at,
+        workspaceId: psd.workspaceId ?? null,
+        chatgptUserId: psd.chatgptUserId ?? null,
+      };
     });
-  }
+  db.close();
+  if (rows.length !== codex.length + agyAcp.length) throw Error();
+  process.stdout.write(seal({ version: 1, codex, agyAcp }, secret));
+} catch {
+  console.error("Incomplete or invalid OAuth export; vault unchanged");
+  process.exitCode = 1;
 }
-
-process.stdout.write(JSON.stringify(out));

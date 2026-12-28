@@ -80,7 +80,7 @@ homes and filtered environment variables do not provide OS isolation.
    the provider list masks credentials. Review inactive rows before reactivation. The candidate
    blocks generic Antigravity OAuth sign-in, token imports and direct image requests in ACP mode.
    These guards do not remove previously stored credentials.
-   Both stacks restore missing Codex accounts from the same Proton Pass backup, never saved Google refresh tokens. Only production writes the backup.
+   The 2.2.0 backup format is historical. See the connection snapshot migration below before upgrading.
 3. Before any new setup or cutover, copy the exact 2.1.0 CLI executable,
    `agy-e869e05af550c882eae13572921ede9384eb605f48c91e2ff8921cec91991237`, from the CLI cache to
    private storage outside that volume and the checkout. Check that the copy's SHA-256 equals the
@@ -108,15 +108,36 @@ homes and filtered environment variables do not provide OS isolation.
    settings and Codex authentication before reopening traffic or resuming backups; rotated
    credentials may require operator reauthentication.
 
-#### ACP recovery (offline qualification only)
+#### Connection snapshots (requires the matching new image and checkout)
 
-The disconnected fixture tests a versioned `agyAcp` array alongside Codex and legacy `agy`.
-Each entry stores the email, name and Base64-encoded CLI sign-in file, not the home or its history.
-Base64 is not encryption. The fixture creates fresh homes and uses the PR's registration helper;
-it never replaces an existing home. Live ACP export and restore are not enabled. The current
-Proton Pass CLI update uses process arguments, so the writer refuses changes to a backup containing
-`agyAcp`. Do not populate that field until secure delivery and a recovery drill are verified.
-Only the operator removes legacy `agy` after production cutover.
+Production `down` stops the writer, exports all Codex and AGY ACP logins (including inactive
+accounts) and **replaces** Proton Pass `CONNECTIONS`, even for zero accounts. It verifies
+read-back. `down --test` never writes the vault. On `up` both stacks restore that exact
+membership before background work. Keep the test stack isolated: sharing renewable logins
+can rotate credentials out from under production. Never use real logins in CI.
+
+Sign in or remove accounts in OmniRoute, then use a clean production `down` before `up`.
+Do not force-restart around this sequence: unsaved changes and rotated tokens may be lost.
+`CONNECTIONS` is an authenticated AES-256-GCM envelope, not editable JSON. Only ciphertext
+is passed to `pass-cli --field`; its size and the item identifiers remain visible in argv.
+Protect `STORAGE_ENCRYPTION_KEY` independently. Neither the vault nor a snapshot protects
+against rollback to an older valid value. The local argument limit is 120,000 characters;
+Proton may impose a smaller field limit. On save or verification failure stay stopped,
+preserve the stopped volumes and fix the error before restarting. No live field-size test yet.
+
+Only Codex and AGY CLI/ACP OAuth are supported. Membership is unique by provider and
+case-insensitive email. Unsupported OAuth, duplicates, malformed snapshots and incomplete
+exports fail closed. Existing ACP sign-ins are verified; changed sign-ins use fresh private
+homes, not overwritten files. Recheck private home-based ping enrollment after recovery.
+Removing a connection does not erase its CLI home. Reconciliation is not transactional:
+failed provisioning leaves a pending marker blocking export. Recover from the saved snapshot
+or verified volume pair, not from partial runtime state.
+
+First migration: preserve the old vault value, encryption key, image, checkout and stopped
+app/Redis pair independently. With the new checkout's exporter and the old app stopped,
+produce and verify the first encrypted snapshot before starting the matching new image.
+Never start 2.2.0 with the encrypted field; restore the previous field and matched rollback
+artifacts together. Do not mix the new `down` with an old `up`.
 
 #### Updating and retiring the backport
 
@@ -246,4 +267,6 @@ Run `nu --no-config-file scripts/providers.test.nu` for disconnected provisionin
 
 ### Provider allowlist
 
-`providers` is the sole provider allowlist. Before writes, provisioning refuses unexpected active provider removals. To retire a provider, remove its declarations and explicitly include its ID in the top-level `deactivate` array for that restart. Clear the confirmation after verifying deactivation. Unlisted upstream No Auth providers remain automatically blocked and deactivated. The build extracts No Auth IDs from the upstream registry, so missing CLIs and empty rankings cannot hide them from provisioning. These IDs, catalog providers, saved connections and free rankings are combined before excluding the allowed providers from `blockedProviders`. Set `BLOCK_FREE_PROVIDERS = { default = 'false' }` in `runtime/fnox.omniroute.toml` and run `mise run down` then `mise run up` to turn this off: nothing is deactivated or blocked any more and `blockedProviders` is cleared, so every free provider becomes available. Set it back to `'true'` to enforce the allowlist again.
+API-key rows are reconciled exactly by provider and name (default: `auto`). Remove both the catalog mapping and its fnox reference to retire a key. An unresolved configured key fails provisioning. Unlisted API-key rows, including manual and inactive rows, are deleted regardless of `BLOCK_FREE_PROVIDERS`.
+
+For other rows, `providers` is the provider allowlist. Provisioning refuses unexpected active provider removals. To retire a provider, remove its declarations and explicitly include its ID in the top-level `deactivate` array for that restart. Clear the confirmation after verifying deactivation. Unlisted upstream No Auth providers remain automatically blocked and deactivated. The build extracts No Auth IDs from the upstream registry, so missing CLIs and empty rankings cannot hide them from provisioning. These IDs, catalog providers, saved connections and free rankings are combined before excluding the allowed providers from `blockedProviders`. Set `BLOCK_FREE_PROVIDERS = { default = 'false' }` in `runtime/fnox.omniroute.toml` and run `mise run down` then `mise run up` to turn this off: provider-level blocking and deactivation stop, but exact key and OAuth reconciliation still run and `blockedProviders` is cleared, so every free provider becomes available. Set it back to `'true'` to enforce the allowlist again.

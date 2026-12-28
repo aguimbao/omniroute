@@ -17,6 +17,14 @@ export def main [repo: string, router: string, work: string] {
   mkdir --fail-if-exists $work
   check $repo $upstream
 
+  cp ($router | path join scripts agy-state.mjs) ($router | path join scripts snapshot.mjs) ($router | path join agy restore.mjs) $upstream
+  let boot = ($upstream | path join src instrumentation-node.ts)
+  let original = (open --raw $boot)
+  let anchor = '  await ensureDbReadyForBoot();'
+  if ($original | split row $anchor | length) != 2 { error make {msg: 'Unexpected database boot hook'} }
+  let hook = (open --raw ($router | path join agy snapshot-hook.ts))
+  $original | str replace $anchor ($anchor + (char nl) + $hook) | save -f --raw $boot
+
   mkdir $mise
   cp ($router | path join .miserc.toml) ($router | path join entrypoint.nu) ($router | path join catalog.nu) (stack-catalog ($router | path join runtime)) $context
   cp ($upstream | path join src/shared/constants/providers/noauth.ts) $context

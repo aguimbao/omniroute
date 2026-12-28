@@ -5,8 +5,7 @@ deactivate = []
 providers = [
   { id = 'agy' },
   { id = 'codex', oauth = 'codex' },
-  { id = 'anthropic', env = 'ANTHROPIC_API_KEY_1' },
-  { id = 'anthropic', env = 'ANTHROPIC_API_KEY_2', name = 'auto-2' },
+  { id = 'anthropic', env = 'ANTHROPIC_API_KEY' },
   { id = 'openrouter', env = 'OPENROUTER_API_KEY' },
   { id = 'opencode-zen', env = 'OPENCODE_ZEN_API_KEY' },
   { id = 'nvidia', env = 'NVIDIA_NIM_API_KEY' },

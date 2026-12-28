@@ -61,7 +61,7 @@ $env.PROVISION_CATALOG = (validate-catalog $fixture_catalog | to json -r)
 const config = path self ../.mise/config.app.toml
 const module = path self ../catalog.nu
 let run = (open $config | get tasks.provision.run | str replace '/app/catalog.nu' $module)
-let definitions = ($run | split row 'def restore-oauth' | first)
+let definitions = ($run | split row 'def do-provision' | first)
 let mock = '
 def "http get" [--headers: record, url: string] {
     if ($url | str contains "provider-models?") { return {models: $env.EXISTING} }
@@ -73,7 +73,7 @@ def --env "http patch" [--headers: record, --content-type: string, url: string, 
     $env.ROWS = ($env.ROWS | where {|r| $r.target != $body.target or $r.key != $body.key} | append ($body | update value $value))
     $env.WRITES += 1
 }
-def "http delete" [...args] { error make {msg: "unexpected override deletion"} }
+def "http delete" [--headers: record, ...args] { error make {msg: "unexpected override deletion"} }
 def --env "http post" [--headers: record, --content-type: string, url: string, body: record] {
     if ($url | str ends-with "provider-models") { $env.ADDED = ($env.ADDED | append $body); return }
     assert equal ($env.FIXTURE_NODES | length) 0
@@ -82,6 +82,20 @@ def --env "http post" [--headers: record, --content-type: string, url: string, b
 '
 let fixture = ($definitions | str replace "def ensure-custom-models" "def --env ensure-custom-models" | str replace "def apply-overrides" "def --env apply-overrides")
 let check = '
+let mappings = [{id: anthropic, env: FIXTURE_KEY}]
+let rows = [
+    {id: keep, provider: anthropic, authType: apikey, name: auto}
+    {id: stale, provider: anthropic, authType: apikey, name: auto-2}
+    {id: manual, provider: other, authType: apikey, name: custom, isActive: false}
+    {id: login, provider: codex, authType: oauth, name: user}
+]
+$env.FIXTURE_KEY = ""
+assert error { stale-keys $rows $mappings }
+$env.FIXTURE_KEY = "fixture"
+assert equal (stale-keys $rows $mappings --require-all | get id) [stale manual]
+assert equal (stale-keys $rows [] | get id) [keep stale manual]
+assert error { stale-keys ($rows | skip 1) $mappings --require-all }
+assert error { stale-keys ($rows | append $rows.0) $mappings }
 let ids = (visibility-ids $VISIBLE_MODELS $MAPPING)
 assert equal ($ids | uniq | length) 5
 assert equal (visibility-ids $VISIBLE_MODELS [] | uniq | length) 4
@@ -141,7 +155,7 @@ def "http get" [--headers: record, url: string] {
 def "http put" [--headers: record, --content-type: string, url: string, body?: record] { "put\n" | save --append $env.WRITE_LOG }
 def "http post" [--headers: record, --content-type: string, url: string, body?: record] { "post\n" | save --append $env.WRITE_LOG }
 def "http patch" [--headers: record, --content-type: string, url: string, body?: record] { "patch\n" | save --append $env.WRITE_LOG }
-def "http delete" [...args] { "delete\n" | save --append $env.WRITE_LOG }
+def "http delete" [--headers: record, ...args] { "delete\n" | save --append $env.WRITE_LOG }
 '
 let removal_run = ($run | str replace '(open /opt/noauth-providers.json)' '[]' | split row 'mut healthy = false' | first)
 let removal_check = '

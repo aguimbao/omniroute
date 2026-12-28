@@ -186,26 +186,16 @@ def reconcile-settings [base: string, headers: record, rows: list, blocked: list
     print $"[provision] settings verified — ($changes | columns | length) changed"
 }
 
-def restore-oauth [base: string, headers: record] {
-    if ($env.OMNIROUTE_RESTORE_CONNECTIONS? | default "") != "true" { return }
-    let raw = ($env.OMNIROUTE_CONNECTIONS? | default "" | str trim)
-    if ($raw | is-empty) {
-        print "[provision] no OAuth connections backup stored — skipping restore"
-        return
+def stale-keys [rows: list, mappings: list, --require-all] {
+    let keys = ($mappings | where {|m| 'env' in $m})
+    for m in $keys {
+        let value = ($env | get -o $m.env | default '')
+        if not (usable $value) { error make {msg: 'Missing configured key; refusing reconciliation'} }
+        let found = (find-auto $rows $m.id ($m.name? | default auto))
+        if $require_all and ($found | is-empty) { error make {msg: 'Expected API-key connection missing'} }
     }
-    let saved = ($raw | from json)
-    let existing = (http get --headers $headers $"($base)/api/providers" | get connections)
-
-    for m in ($MAPPING | where {|m| ($m | get -o oauth) == "codex" }) {
-        let known = ($existing | where {|c| ($c | get -o provider) == $m.id} | each {|c| $c | get -o email | default ""})
-        for e in ($saved | get -o $m.id | default []) {
-            if $e.email in $known {
-                print "[provision] Codex already connected — skipping restore"
-                continue
-            }
-            let res = (http post --content-type application/json --headers $headers $"($base)/api/oauth/codex/import" {accounts: [$e]})
-            if $res.success != true or $res.imported != 1 { error make {msg: 'Codex restore failed'} }
-        }
+    $rows | where {|c|
+        $c.authType? == 'apikey' and not ($keys | any {|m| $m.id == $c.provider and ($m.name? | default auto) == $c.name? })
     }
 }
 
@@ -231,10 +221,10 @@ def do-provision [] {
     let enforce = (($env.BLOCK_FREE_PROVIDERS? | default "true" | str trim | str lowercase) not-in ["false" "0" "off" "no"])
     # Rankings require Arena scores, and the catalog hides unavailable local CLIs.
     let noauth_ids = (open /opt/noauth-providers.json)
-    if $enforce { check-removals $all $allow $noauth_ids $catalog.deactivate }
+    if $enforce { check-removals ($all | where {|c| $c.authType? != "apikey" }) $allow $noauth_ids $catalog.deactivate }
 
     check-connections $all
-    for m in ($MAPPING | where {|m| 'env' in $m}) { find-auto $all $m.id ($m.name? | default auto) | ignore }
+    let stale = (stale-keys $all $MAPPING)
     check-flags $base $headers --apply
     check-flags $base $headers
 
@@ -245,10 +235,7 @@ def do-provision [] {
             continue
         }
         let value = ($env | get -o $env_name | default "")
-        if not (usable $value) {
-            print $"[provision] ($m.id): no usable ($env_name) — skipped"
-            continue
-        }
+
         let psd = (provider-settings $m)
         let name = ($m | get -o name | default "auto")
         let existing_auto = (find-auto $all $m.id $name)
@@ -266,8 +253,17 @@ def do-provision [] {
         }
     }
 
-    restore-oauth $base $headers
-    $all = (http get --headers $headers $"($base)/api/providers" | get connections)
+    let prepared = (http get --headers $headers $"($base)/api/providers")
+    if $prepared.total != ($prepared.connections | length) { error make {msg: 'Incomplete connection list'} }
+    check-connections $prepared.connections
+    let pending = (stale-keys $prepared.connections $MAPPING --require-all)
+    if ($pending | select id provider name | sort-by id) != ($stale | select id provider name | sort-by id) { error make {msg: 'API-key inventory changed'} }
+    for row in $pending {
+        http delete --headers $headers $"($base)/api/providers/($row.id)" | ignore
+    }
+    let verified = (http get --headers $headers $"($base)/api/providers")
+    $all = $verified.connections
+    if $verified.total != ($all | length) or (stale-keys $all $MAPPING --require-all | is-not-empty) { error make {msg: 'API-key reconciliation incomplete'} }
     check-connections $all
     if $enforce { check-removals $all $allow $noauth_ids $catalog.deactivate } else {
         print "[provision] BLOCK_FREE_PROVIDERS is off — providers outside MAPPING are not deactivated or blocked"
@@ -327,6 +323,7 @@ def do-provision [] {
     let snapshot = (http get --headers $headers $"($base)/api/providers")
     if $snapshot.total != ($snapshot.connections | length) { error make {msg: 'Incomplete connection list'} }
     check-connections $snapshot.connections
+    if (stale-keys $snapshot.connections $MAPPING --require-all | is-not-empty) { error make {msg: 'Unexpected API-key connection'} }
     if $enforce and ($snapshot.connections | any {|c| $c.isActive == true and $c.provider not-in $allow}) { error make {msg: 'Unexpected active provider'} }
     reconcile-settings $base $headers $snapshot.connections $blocked $denylist $enforce
 }
@@ -352,7 +349,9 @@ print "[provision] waiting 5sec for API to become ready..."
 sleep 5sec
 
 try {
+    if $env.OMNIROUTE_RESTORE_CONNECTIONS? == "true" and not ("/tmp/oauth-restored" | path exists) { error make {msg: "OAuth restore not verified"} }
     do-provision
+    if $env.OMNIROUTE_RESTORE_CONNECTIONS? == "true" { rm /app/data/.provision-pending }
     "" | save -f /tmp/provision.done
     print "[provision] completed successfully"
 } catch {|err|
