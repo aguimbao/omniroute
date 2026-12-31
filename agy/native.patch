@@ -829,11 +829,22 @@ index 24302fa759cba58c217780cd685f0f0e88384687..458a5043b6556c31d66380ba81861501
 
    // Per-provider opt-out of proactive refresh (e.g. Codex/OpenAI cascade
 diff --git a/src/lib/oauth/utils/agyAcpAccounts.ts b/src/lib/oauth/utils/agyAcpAccounts.ts
-index 872757fd47912220e7488cf1edce129bbf9463af..210aa1285056d78d4259cdbe7e7ecdd719f4eff6 100644
+index 872757fd47912220e7488cf1edce129bbf9463af..681e9708362881026f81f1595d834b2685809119 100644
 --- a/src/lib/oauth/utils/agyAcpAccounts.ts
 +++ b/src/lib/oauth/utils/agyAcpAccounts.ts
-@@ -101,6 +101,7 @@ async function createAgyAcpConnection(
+@@ -22,6 +22,7 @@ import { AgyAuthFileError, findExistingAgyConnection } from "./agyAuthImport";
+ export type CreateAgyAcpConnectionOptions = {
+   /** The account home the sign-in was made for (agyCliPlatform.ts `newHome`). */
+   homeId: string;
++  accountId?: string;
+   email?: string;
+   name?: string;
+ };
+@@ -99,8 +100,10 @@ async function createAgyAcpConnection(
+     providerSpecificData: {
+       transport: "acp",
        agyHome: options.homeId,
++      ...(options.accountId ? { agyAccountId: options.accountId } : {}),
        clientProfile: "cli",
        autoSync: true,
 +      autoFetchModels: true,

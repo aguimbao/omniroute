@@ -1,6 +1,6 @@
 import { unseal } from "./snapshot.mjs";
 import { mkdirSync, realpathSync } from "node:fs";
-import { readSignIn, validate } from "./agy-state.mjs";
+import { acpId, readSignIn, validate } from "./agy-state.mjs";
 import {
   accountsDir,
   discardAccountHome,
@@ -12,6 +12,13 @@ import { parseAgySignIn } from "./open-sse/services/agyCliLogin.ts";
 export async function restoreAcp(accounts, existing, persistAgyAcpConnection, update) {
   const root = accountsDir();
   const pending = [];
+  const owners = new Map();
+  for (const row of existing) {
+    if (row.provider !== "agy" || row.providerSpecificData?.transport !== "acp") continue;
+    const id = acpId(row);
+    requireState(!owners.has(id));
+    owners.set(id, row);
+  }
   for (const account of validate(accounts)) {
     const key = account.email.toLowerCase();
     if (parseAgySignIn(account.raw)?.email.toLowerCase() !== key)
@@ -19,6 +26,7 @@ export async function restoreAcp(accounts, existing, persistAgyAcpConnection, up
     const matches = existing.filter(
       (c) => ["agy", "antigravity"].includes(c.provider) && c.email?.trim().toLowerCase() === key,
     );
+    if (account.accountId !== undefined) requireState(owners.get(account.accountId) === matches[0]);
     if (!matches.length) {
       pending.push(account);
       continue;
@@ -49,7 +57,7 @@ export async function restoreAcp(accounts, existing, persistAgyAcpConnection, up
   if (!pending.length) return 0;
   mkdirSync(root, { recursive: true, mode: 0o700 });
   if (realpathSync(root) !== root) throw Error("Invalid account directory");
-  for (const { email, name, raw, row, isActive, unchanged } of pending) {
+  for (const { email, name, raw, row, isActive, unchanged, accountId } of pending) {
     if (unchanged) {
       requireState(await update(row.id, { name, isActive }));
       continue;
@@ -72,7 +80,7 @@ export async function restoreAcp(accounts, existing, persistAgyAcpConnection, up
         }),
       );
     } else {
-      const added = await persistAgyAcpConnection({ homeId: id, email, name });
+      const added = await persistAgyAcpConnection({ homeId: id, email, name, accountId });
       if (!isActive) requireState(await update(added.id, { isActive: false }));
     }
   }
@@ -148,6 +156,7 @@ export async function restoreSnapshot(value, secret, db) {
     }
     requireState(!verified.has(k) && row.isActive === e.isActive);
     if (row.provider === "agy") {
+      requireState(e.accountId === undefined || acpId(row) === e.accountId);
       requireState(
         readSignIn(accountsDir(), row.providerSpecificData.agyHome, e.email) === e.cliState,
       );

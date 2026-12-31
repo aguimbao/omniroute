@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.2](https://github.com/aguimbao/omniroute/compare/v2.3.1...v2.3.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **router:** preserve AGY ping enrollment across CLI home replacement ([#272](https://github.com/aguimbao/omniroute/issues/272)) ([84fdf7b](https://github.com/aguimbao/omniroute/commit/84fdf7b72a907d03cb856c0314babfb1674f3724))
+
 ## [2.3.1](https://github.com/aguimbao/omniroute/compare/v2.3.0...v2.3.1) (2026-12-31)
 
 

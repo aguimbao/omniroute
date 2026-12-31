@@ -134,7 +134,9 @@ preserve the stopped volumes and fix the error before restarting. No live field-
 Only Codex and AGY CLI/ACP OAuth are supported. Membership is unique by provider and
 case-insensitive email. Unsupported OAuth, duplicates, malformed snapshots and incomplete
 exports fail closed. Existing ACP sign-ins are verified; changed sign-ins use fresh private
-homes, not overwritten files. Recheck private home-based ping enrollment after recovery.
+homes, not overwritten files. Each ACP snapshot retains the original connection UUID as
+`accountId`, even when recovery creates a different database row. Older snapshots have no
+such binding: on a fresh volume, review the new account ID before opting in again.
 Removing a connection does not erase its CLI home. Reconciliation is not transactional:
 an interrupted OAuth restore leaves `.provision-pending` blocking both export and restart.
 Only verified OAuth reconciliation clears it. Later provisioning failures still block
@@ -218,8 +220,13 @@ builds include it by default, including Codex auto-ping. Obtain traffic approval
   Omitting this declaration later does not turn off already saved account toggles.
 - agy auto-ping is off by default. After separate approval, copy the public catalog to
   `runtime/private/catalog.toml` (ignored directory mode 0700, file 0644 for container UID 1000).
-  Add only `agyPingHomes` under `[settings]` using the [synthetic example](agy/policy.toml)
-  with reviewed personal trial homes and billing off. Never put real IDs in tracked files.
+  Add only `agyPingAccounts` under `[settings]` using the [synthetic example](agy/policy.toml)
+  with reviewed personal trial accounts and billing off. Never put real IDs in tracked files.
+  Replace the old `agyPingHomes` setting before upgrading. For each previously approved
+  sign-in, verify the CLI identity and use `providerSpecificData.agyAccountId` if present,
+  otherwise the connection UUID. Never substitute a home ID or match by email alone.
+  The scheduler verifies the current home against the account before quota checks and
+  again before sending. Deleting and signing in again creates a new, unenrolled UUID.
   Production validates and mounts this file read-only; tests and image builds use the public
   catalog. An existing private directory requires a matching file. Refresh it after catalog
   changes and recheck eligibility after sign-in or plan changes. Move the directory outside

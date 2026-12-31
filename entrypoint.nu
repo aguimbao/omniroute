@@ -68,7 +68,7 @@ def --wrapped main [...cmd] {
   let flags = ($catalog.featureFlags? | default {})
   $flags | items {|k, v| {($k): ($v | into string)} } | into record | load-env
   if 'codex' in ($catalog.settings?.cliCompatProviders? | default []) { $env.CLI_COMPAT_CODEX = '1' }
-  $env.OMNIROUTE_AGY_PING_HOMES = ($catalog.settings?.agyPingHomes? | default [] | str join ',')
+  $env.OMNIROUTE_AGY_PING_ACCOUNTS = ($catalog.settings?.agyPingAccounts? | default [] | str join ',')
   with-env {PROVISION_CATALOG: ($catalog | to json -r)} { ^sh -c 'mise run provision &' }
 
   if $env.OMNIROUTE_RESTORE_CONNECTIONS? != 'true' { hide-env --ignore-errors OMNIROUTE_CONNECTIONS }
