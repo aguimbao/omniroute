@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.1](https://github.com/aguimbao/omniroute/compare/v2.3.0...v2.3.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **router:** protect OAuth changes across failed discovery and unclean shutdowns ([#269](https://github.com/aguimbao/omniroute/issues/269)) ([2c201b4](https://github.com/aguimbao/omniroute/commit/2c201b4de7d5263e30ce486ea5eebd0d60b475f7))
+
 ## [2.3.0](https://github.com/aguimbao/omniroute/compare/v2.2.0...v2.3.0) (2026-12-28)
 
 
