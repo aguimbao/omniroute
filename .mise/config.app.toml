@@ -199,7 +199,25 @@ def stale-keys [rows: list, mappings: list, --require-all] {
     }
 }
 
+def sync-models [base: string, headers: record, conn: record] {
+    let url = $"($base)/api/providers/($conn.id)/sync-models?mode=import"
+    let res = (http post --full --allow-errors --redirect-mode error --max-time 30sec --content-type application/json --headers $headers $url {})
+    if $res.status in [429 502 503 504] {
+        print -e $"[provision] ($conn.provider): model discovery deferred, HTTP ($res.status)"
+        return false
+    }
+    if $res.status != 200 {
+        print -e $"[provision] ($conn.provider): model discovery failed, status=($res.status | default 'no-response')"
+        error make {msg: 'Model sync failed'}
+    }
+    if ($res.body | describe --detailed | get type) != 'record' or ($res.body.ok? != true and $res.body.skipped? not-in ['search-provider' 'curated-models-only']) {
+        error make {msg: 'Model sync not confirmed'}
+    }
+    true
+}
+
 def do-provision [] {
+    print '[provision] checking management API, inventory and flags'
     let port = $env.PORT? | default 20128
     if ($port | into string) !~ '^[0-9]{1,5}$' or ($port | into int) not-in 1..65535 { error make {msg: 'Invalid management port'} }
     let base = $"http://127.0.0.1:($port)"
@@ -228,6 +246,7 @@ def do-provision [] {
     check-flags $base $headers --apply
     check-flags $base $headers
 
+    print '[provision] reconciling configured keys'
     for m in $MAPPING {
         let env_name = ($m | get -o env | default "")
         if ($env_name | is-empty) {
@@ -281,21 +300,23 @@ def do-provision [] {
 
     let active = ($all | default [] | where {|c| (($c | get -o isActive | default false) == true) and (($c | get -o provider | default "") in $allow)})
 
+    mut deferred = 0
     for conn in $active {
         let cid = $conn | get -o id
         if ($cid | is-empty) { continue }
         let psd = ($conn | get -o providerSpecificData | default {})
         let mapping = ($MAPPING | where id == $conn.provider | first)
+        print $"[provision] ($mapping.id): provider settings and models"
         let settings = (provider-settings $mapping | select autoSync autoFetchModels)
         if ($settings | items {|k, v| ($psd | get -o $k) != $v} | any {|x| $x}) {
             http put --content-type application/json --headers $headers $"($base)/api/providers/($cid)" {providerSpecificData: $settings} | ignore
         }
         ensure-custom-models $base $headers $conn.provider
         if not $settings.autoSync { continue }
-        let result = (http post --content-type application/json --headers $headers $"($base)/api/providers/($cid)/sync-models?mode=import" {})
-        if $result.ok? != true and $result.skipped? not-in ['search-provider' 'curated-models-only'] { error make {msg: 'Model sync not confirmed'} }
+        if not (sync-models $base $headers $conn) { $deferred += 1 }
     }
 
+    print '[provision] checking catalog, overrides and combos'
     let catalog_ids = (http get --headers $headers $"($base)/api/models/catalog" | get catalog | columns)
     let conn_providers = ($all | each {|c| $c.provider} | uniq)
     let free_ids = (http get --headers $headers $"($base)/api/free-provider-rankings?limit=100" | get rankings | each {|r| $r.id})
@@ -319,6 +340,7 @@ def do-provision [] {
             http put --content-type application/json --headers $headers $"($base)/api/combos/($matches.0.id)" $body | ignore
         }
     }
+    print '[provision] verifying flags, inventory and settings'
     check-flags $base $headers
     let snapshot = (http get --headers $headers $"($base)/api/providers")
     if $snapshot.total != ($snapshot.connections | length) { error make {msg: 'Incomplete connection list'} }
@@ -326,6 +348,7 @@ def do-provision [] {
     if (stale-keys $snapshot.connections $MAPPING --require-all | is-not-empty) { error make {msg: 'Unexpected API-key connection'} }
     if $enforce and ($snapshot.connections | any {|c| $c.isActive == true and $c.provider not-in $allow}) { error make {msg: 'Unexpected active provider'} }
     reconcile-settings $base $headers $snapshot.connections $blocked $denylist $enforce
+    if $deferred > 0 { $deferred | into string | save --raw /tmp/provision.degraded }
 }
 
 mut healthy = false
@@ -351,12 +374,15 @@ sleep 5sec
 try {
     if $env.OMNIROUTE_RESTORE_CONNECTIONS? == "true" and not ("/tmp/oauth-restored" | path exists) { error make {msg: "OAuth restore not verified"} }
     do-provision
-    if $env.OMNIROUTE_RESTORE_CONNECTIONS? == "true" { rm /app/data/.provision-pending }
     "" | save -f /tmp/provision.done
-    print "[provision] completed successfully"
-} catch {|err|
+    if ("/tmp/provision.degraded" | path exists) {
+        print -e "[provision] completed with deferred model discovery"
+    } else {
+        print "[provision] completed successfully"
+    }
+} catch {
     "" | save -f /tmp/provision.failed
-    print -e "[provision] failed — verify settings and provider configuration before retrying"
+    print -e "[provision] failed — check the last provisioning stage; keep traffic stopped"
     exit 1
 }
 '''

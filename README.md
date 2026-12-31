@@ -117,7 +117,13 @@ membership before background work. Keep the test stack isolated: sharing renewab
 can rotate credentials out from under production. Never use real logins in CI.
 
 Sign in or remove accounts in OmniRoute, then use a clean production `down` before `up`.
-Do not force-restart around this sequence: unsaved changes and rotated tokens may be lost.
+Production `down` records the SHA-256 of the encrypted snapshot on the stopped volume
+only after vault read-back. On an existing production volume `up` consumes that receipt
+before restoring; a missing or mismatched receipt stops startup. Production force-restart
+is refused. Only an empty volume or an explicitly disposable test stack starts without one.
+After a crash preserve the stopped volume pair and vault value, compare membership and
+token freshness, and run `down` only if the local state is authoritative. Otherwise recover
+the verified pair. Never delete markers or fabricate receipts to bypass recovery.
 `CONNECTIONS` is an authenticated AES-256-GCM envelope, not editable JSON. Only ciphertext
 is passed to `pass-cli --field`; its size and the item identifiers remain visible in argv.
 Protect `STORAGE_ENCRYPTION_KEY` independently. Neither the vault nor a snapshot protects
@@ -130,8 +136,12 @@ case-insensitive email. Unsupported OAuth, duplicates, malformed snapshots and i
 exports fail closed. Existing ACP sign-ins are verified; changed sign-ins use fresh private
 homes, not overwritten files. Recheck private home-based ping enrollment after recovery.
 Removing a connection does not erase its CLI home. Reconciliation is not transactional:
-failed provisioning leaves a pending marker blocking export. Recover from the saved snapshot
-or verified volume pair, not from partial runtime state.
+an interrupted OAuth restore leaves `.provision-pending` blocking both export and restart.
+Only verified OAuth reconciliation clears it. Later provisioning failures still block
+readiness but do not by themselves invalidate the OAuth inventory. A pending marker from
+2.3.0 cannot distinguish these cases: treat it as incomplete and review it separately.
+Upgrade with a matched checkout and image; the new `down` must verify the stopped state
+and write the first receipt before `up` on an existing volume.
 
 First migration: preserve the old vault value, encryption key, image, checkout and stopped
 app/Redis pair independently. With the new checkout's exporter and the old app stopped,
@@ -231,6 +241,9 @@ builds include it by default, including Codex auto-ping. Obtain traffic approval
   usage immediately, even if provisioning later fails.
   The settings and override pass skips equal writes. Provider secrets are write-only or
   masked, so provisioning still reapplies configured keys and imports enabled catalogs.
+  HTTP 429/502/503/504 from per-connection model discovery defer only that import with
+  a provider warning. This is not a credential health check. Management errors, malformed
+  success responses and unconfirmed settings still fail provisioning.
 
 Each provider has an `id` and optional connection `name` (default `auto`). Use distinct
 names for multiple keys. Native API-key providers use `PROVIDER_ID_API_KEY` with optional

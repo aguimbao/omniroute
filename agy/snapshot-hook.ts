@@ -13,7 +13,8 @@ if (process.env.OMNIROUTE_RESTORE_CONNECTIONS === "true") {
       deleteProviderConnection,
       persistAgyAcpConnection,
     });
-    const { writeFileSync } = await import("node:fs");
+    const { unlinkSync, writeFileSync } = await import("node:fs");
+    unlinkSync("/app/data/.provision-pending");
     writeFileSync("/tmp/oauth-restored", "", { flag: "wx", mode: 0o600 });
   } catch {
     throw Error("OAuth snapshot missing, invalid or not fully restored");

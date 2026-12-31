@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createDecipheriv, scryptSync } from "node:crypto";
-import { existsSync } from "node:fs";
+import { lstatSync } from "node:fs";
 
 const PREFIX = "enc:v1:";
 const secret = process.env.STORAGE_ENCRYPTION_KEY;
@@ -23,7 +23,11 @@ try {
   const { seal } = await import("./snapshot.mjs");
   const { exportAcp } = await import("./agy-state.mjs");
   const dir = process.env.DATA_DIR;
-  if (!dir || existsSync(join(dir, ".provision-pending"))) throw Error();
+  if (!dir) throw Error();
+  if (lstatSync(join(dir, ".provision-pending"), { throwIfNoEntry: false })) {
+    console.error("OAuth restore incomplete");
+    process.exit(1);
+  }
   const db = new DatabaseSync(file, { readOnly: true });
   if (
     db

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createCipheriv, randomBytes, scryptSync } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,8 +20,9 @@ const enc = (value) => {
   return `enc:v1:${iv.toString("hex")}:${data}:${cipher.getAuthTag().toString("hex")}`;
 };
 
-test("exports encrypted Codex credentials and explicit empty ACP membership", () => {
+test("exports verified OAuth membership, not partial restores or deleted logins", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "export-connections-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const db = new DatabaseSync(join(dir, "storage.sqlite"));
   db.exec(`CREATE TABLE provider_connections (
     provider TEXT, auth_type TEXT, email TEXT, access_token TEXT, refresh_token TEXT,
@@ -33,13 +34,27 @@ test("exports encrypted Codex credentials and explicit empty ACP membership", ()
   insert.run("openrouter", "apikey", null, null, null, null, null, 1);
   db.close();
 
-  const out = execFileSync(process.execPath, ["--no-warnings", "scripts/export-connections.mjs"], {
-    env: { ...process.env, DATA_DIR: dir, STORAGE_ENCRYPTION_KEY: secret },
-  });
-  const saved = unseal(out.toString(), secret);
+  const exportSnapshot = () =>
+    execFileSync(process.execPath, ["--no-warnings", "scripts/export-connections.mjs"], {
+      env: { DATA_DIR: dir, STORAGE_ENCRYPTION_KEY: secret },
+      stdio: "pipe",
+      encoding: "utf8",
+    });
+  const pending = join(dir, ".provision-pending");
+  writeFileSync(pending, "");
+  assert.throws(
+    exportSnapshot,
+    (e) => e.stdout === "" && e.stderr.trim() === "OAuth restore incomplete",
+  );
+  rmSync(pending);
+  const saved = unseal(exportSnapshot(), secret);
   assert.deepEqual(saved.agyAcp, []);
   assert.equal(saved.codex.length, 1);
   assert.equal(saved.codex[0].accessToken, "at");
   assert.equal(saved.codex[0].refreshToken, "rt");
   assert.equal(saved.codex[0].idToken, "it");
+  const edited = new DatabaseSync(join(dir, "storage.sqlite"));
+  edited.exec("DELETE FROM provider_connections WHERE provider='codex'");
+  edited.close();
+  assert.deepEqual(unseal(exportSnapshot(), secret).codex, []);
 });

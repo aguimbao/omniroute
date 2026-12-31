@@ -26,7 +26,7 @@ def start [mode: string, app: string, cache: string, stock: string, redis: strin
   }
 
   let restore = ($mode == "entrypoint")
-  let args = [--init --network $"container:($cache)" --name $app --stop-timeout 40 -v $"($av):/app/data" -e REDIS_URL=redis://127.0.0.1:6379 -e $"OMNIROUTE_RESTORE_CONNECTIONS=($restore)"]
+  let args = [--init --network $"container:($cache)" --name $app --stop-timeout 40 -v $"($av):/app/data" -e REDIS_URL=redis://127.0.0.1:6379 -e $"OMNIROUTE_RESTORE_CONNECTIONS=($restore)" -e OMNIROUTE_DISPOSABLE=true]
   let mode_args = (match $mode {
     'previous' => [--env-file app.env --entrypoint node $stock dev/run-standalone.mjs]
     'entrypoint' | 'rollback' => {

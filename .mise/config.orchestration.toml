@@ -82,6 +82,7 @@ let is_test = (($env.usage_test? | default "false") == "true")
 use catalog.nu [stack-catalog]
 stack-catalog runtime --production=(not $is_test) | ignore
 let is_force = (($env.usage_force_restart? | default "false") == "true")
+if $is_force and not $is_test { error make {msg: 'Production restart requires a verified down followed by up'} }
 let force_args = if $is_force { ["--force"] } else { [] }
 let prefix = if $is_test { "omniroute-test" } else { "omniroute" }
 let redis_image = (open pitchfork.toml | get daemons | get $"($prefix)-redis" | get run | split row ' ' | where {|arg| $arg =~ '^docker\.io/library/redis:[^@]+@sha256:[a-f0-9]{64}$' } | first)
@@ -146,6 +147,9 @@ loop {
   }
   if ((podman exec $app test -f /tmp/provision.done | complete).exit_code == 0) {
     podman healthcheck run $app
+    if ((podman exec $app test -f /tmp/provision.degraded | complete).exit_code == 0) {
+      print -e '[up] WARNING: model discovery deferred for one or more connections; check provisioning warnings'
+    }
     break
   }
   sleep 1sec
@@ -206,7 +210,10 @@ def backup-connections [] {
     | complete
   )
   if $exported.exit_code != 0 {
-    error make { msg: 'OAuth connections export failed' }
+    if ($exported.stderr | lines | any {|line| $line == 'OAuth restore incomplete'}) {
+      error make {msg: 'OAuth restore incomplete; export blocked, vault unchanged. Preserve the stopped volume.'}
+    }
+    error make { msg: 'OAuth export or validation failed before vault write; keep application stopped' }
   }
 
   let fresh = ($exported.stdout | str trim)
@@ -221,6 +228,16 @@ def backup-connections [] {
   if $readback.exit_code != 0 or ($readback.stdout | str trim) != $fresh {
     error make {msg: 'Vault snapshot verification failed; keep application stopped'}
   }
+  let digest = ($fresh | hash sha256)
+  let saved = (podman run --rm --pull=never --network none --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges -v omniroute-app-data:/app/data --entrypoint node localhost/omniroute:latest -e '
+    const fs = require("node:fs");
+    const receipt = "/app/data/.oauth-saved";
+    if (fs.lstatSync("/app/data/.provision-pending", { throwIfNoEntry: false })) process.exit(1);
+    const tmp = receipt + "." + require("node:crypto").randomUUID();
+    fs.writeFileSync(tmp, process.argv[1], { flag: "wx", mode: 0o600, flush: true });
+    fs.renameSync(tmp, receipt);
+  ' $digest | complete)
+  if $saved.exit_code != 0 { error make {msg: 'Vault verified but receipt failed; keep application stopped'} }
   print '[down] Encrypted OAuth snapshot verified'
 }
 

@@ -2,11 +2,31 @@
 
 use catalog.nu [load-catalog]
 
+def begin-restore [dir: path, disposable: bool] {
+  let pending = ($dir | path join .provision-pending)
+  let receipt = ($dir | path join .oauth-saved)
+  if ($pending | path type) != null {
+    error make {msg: 'Previous restore incomplete; preserve the volume and review recovery'}
+  }
+  if $disposable or (ls --all --short-names $dir | is-empty) {
+    '' | save --raw $pending
+    return
+  }
+  if ($receipt | path type) != 'file' or ($dir | path join storage.sqlite | path type) != 'file' {
+    error make {msg: 'Unsaved OAuth state; review local changes before running down or restoring a backup'}
+  }
+  if (open --raw $receipt) != ($env.OMNIROUTE_CONNECTIONS | hash sha256) {
+    error make {msg: 'Vault snapshot changed since down; preserve both copies and review recovery'}
+  }
+  # Consume the receipt before the first database write, even if the process is killed.
+  mv $receipt $pending
+}
+
 def --wrapped main [...cmd] {
-  rm --force /tmp/oauth-restored /tmp/provision.done /tmp/provision.failed
+  rm --force /tmp/oauth-restored /tmp/provision.done /tmp/provision.failed /tmp/provision.degraded
   ^/usr/local/bin/setup-agy verify
   let catalog = (load-catalog ($env.OMNIROUTE_CATALOG? | default /opt/catalog.toml))
-  if $env.OMNIROUTE_RESTORE_CONNECTIONS? == 'true' { touch /app/data/.provision-pending }
+  let disposable = ($env.OMNIROUTE_DISPOSABLE? == 'true')
   let creds = (fnox get PROTON_PASS_CREDENTIALS | complete)
   if $creds.exit_code == 0 and ($creds.stdout | str trim) == "true" {
     $env.PROTON_PASS_KEY_PROVIDER = "fs"
@@ -42,6 +62,7 @@ def --wrapped main [...cmd] {
     if ($env.OMNIROUTE_CONNECTIONS? | default '') !~ '^connections:v1:[\w-]+$' {
       error make {msg: 'Run the snapshot-capable down before starting this image'}
     }
+    begin-restore /app/data $disposable
   }
 
   let flags = ($catalog.featureFlags? | default {})
