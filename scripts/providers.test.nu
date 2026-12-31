@@ -74,7 +74,8 @@ def --env "http patch" [--headers: record, --content-type: string, url: string, 
     $env.WRITES += 1
 }
 def "http delete" [--headers: record, ...args] { error make {msg: "unexpected override deletion"} }
-def --env "http post" [--headers: record, --content-type: string, url: string, body: record] {
+def --env "http post" [--headers: record, --content-type: string, --full, --allow-errors, --redirect-mode: string, --max-time: duration, url: string, body: record] {
+    if ($url | str ends-with "/sync-models?mode=import") { return $env.SYNC_RESPONSE }
     if ($url | str ends-with "provider-models") { $env.ADDED = ($env.ADDED | append $body); return }
     assert equal ($env.FIXTURE_NODES | length) 0
     {node: ($body | insert id $"openai-compatible-chat-($body.providerIdSuffix)")}
@@ -82,6 +83,19 @@ def --env "http post" [--headers: record, --content-type: string, url: string, b
 '
 let fixture = ($definitions | str replace "def ensure-custom-models" "def --env ensure-custom-models" | str replace "def apply-overrides" "def --env apply-overrides")
 let check = '
+let conn = {provider: codex, id: fixture}
+for status in [502 429 503 504] {
+    $env.SYNC_RESPONSE = {status: $status, body: "PRIVATE_BODY"}
+    assert not (sync-models fixture {} $conn)
+}
+for status in [null 200 400 401 403 404 500] {
+    $env.SYNC_RESPONSE = {status: $status, body: {ok: false, error: "PRIVATE_BODY"}}
+    assert error { sync-models fixture {} $conn }
+}
+for body in [{ok: true} {skipped: "curated-models-only"} {skipped: "search-provider"}] {
+    $env.SYNC_RESPONSE = {status: 200, body: $body}
+    assert (sync-models fixture {} $conn)
+}
 let mappings = [{id: anthropic, env: FIXTURE_KEY}]
 let rows = [
     {id: keep, provider: anthropic, authType: apikey, name: auto}
@@ -146,6 +160,36 @@ for m in $nodes {
 '
 let result = (^nu --no-config-file -c ("use std/assert" + (char nl) + $mock + $fixture + $check) | complete)
 assert equal $result.exit_code 0 $result.stderr
+assert ($result.stderr | str contains 'codex: model discovery deferred, HTTP 502')
+assert not (($result.stdout + $result.stderr) | str contains 'PRIVATE_BODY')
+
+const entrypoint = path self ../entrypoint.nu
+let guard = (open --raw $entrypoint | split row 'def --wrapped main' | first | str replace 'use catalog.nu [load-catalog]' 'use std/assert')
+let restart = (^nu --no-config-file -c ($guard + '
+let volume = (mktemp -d)
+try {
+    let pending = ($volume | path join .provision-pending)
+    let receipt = ($volume | path join .oauth-saved)
+    $env.OMNIROUTE_CONNECTIONS = "connections:v1:fixture"
+    begin-restore $volume false
+    touch ($volume | path join storage.sqlite)
+    assert error { begin-restore $volume false }
+    rm $pending
+    assert error { begin-restore $volume false }
+    "other" | hash sha256 | save --raw $receipt
+    assert error { begin-restore $volume false }
+    assert not ($pending | path exists)
+    $env.OMNIROUTE_CONNECTIONS | hash sha256 | save --force --raw $receipt
+    begin-restore $volume false
+    assert ($pending | path exists)
+    assert not ($receipt | path exists)
+    rm $pending
+    assert error { begin-restore $volume false }
+    begin-restore $volume true
+    assert ($pending | path exists)
+} finally { rm --recursive --force $volume }
+') | complete)
+assert equal $restart.exit_code 0 $restart.stderr
 
 let removal_mock = '
 def "http get" [--headers: record, url: string] {
@@ -153,7 +197,7 @@ def "http get" [--headers: record, url: string] {
     error make {msg: "unexpected read"}
 }
 def "http put" [--headers: record, --content-type: string, url: string, body?: record] { "put\n" | save --append $env.WRITE_LOG }
-def "http post" [--headers: record, --content-type: string, url: string, body?: record] { "post\n" | save --append $env.WRITE_LOG }
+def "http post" [--headers: record, --content-type: string, --full, --allow-errors, --redirect-mode: string, --max-time: duration, url: string, body?: record] { "post\n" | save --append $env.WRITE_LOG }
 def "http patch" [--headers: record, --content-type: string, url: string, body?: record] { "patch\n" | save --append $env.WRITE_LOG }
 def "http delete" [--headers: record, ...args] { "delete\n" | save --append $env.WRITE_LOG }
 '
