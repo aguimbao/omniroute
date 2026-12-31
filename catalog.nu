@@ -27,12 +27,12 @@ def check-binding [p: record] {
 export def validate-catalog [c: record] {
   fields $c [version providers models combos deactivate settings featureFlags]
   let settings = ($c.settings? | default {})
-  fields $settings [sidebarActivePreset cliCompatProviders codexAutoPing agyPingHomes fallbackStrategy sessionAffinityTtlMs]
-  if 'agyPingHomes' in $settings {
-    let homes = $settings.agyPingHomes
-    assert equal ($homes | describe --detailed | get type) list
-    assert (($homes | is-not-empty) and ($homes | uniq | length) == ($homes | length)) 'Expected distinct ACP homes'
-    assert ($homes | all {|h| ($h | describe) == 'string' and $h =~ '^[a-f0-9]{16}$' }) 'Invalid ACP home'
+  fields $settings [sidebarActivePreset cliCompatProviders codexAutoPing agyPingAccounts fallbackStrategy sessionAffinityTtlMs]
+  if 'agyPingAccounts' in $settings {
+    let ids = $settings.agyPingAccounts
+    assert equal ($ids | describe --detailed | get type) list
+    assert (($ids | is-not-empty) and ($ids | uniq | length) == ($ids | length)) 'Expected distinct ACP account IDs'
+    assert ($ids | all {|h| ($h | describe) == 'string' and $h =~ '^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$' }) 'Invalid ACP account ID'
     assert ('agy' in $c.models) 'Missing agy models'
   }
   if 'fallbackStrategy' in $settings { assert equal $settings.fallbackStrategy 'fill-first' }
@@ -133,15 +133,15 @@ export def load-catalog [file: path] {
 export def stack-catalog [runtime: path, --production] {
   let public = ($runtime | path join catalog.toml)
   let base = (load-catalog $public)
-  assert ('agyPingHomes' not-in ($base.settings? | default {})) 'Never put agy homes in the public catalog'
+  assert ('agyPingAccounts' not-in ($base.settings? | default {})) 'Never put agy account IDs in the public catalog'
   let private = ($runtime | path join private)
   if not $production or ($private | path type) == null { return $public }
   assert (($private | path type) == dir) 'Expected a private catalog directory'
   assert ((^stat -c '%a:%u' $private | str trim) == $"700:(^id -u | str trim)") 'Private catalog directory must be owned by this user with mode 0700'
   let file = ($private | path join catalog.toml)
   let enrolled = (load-catalog $file)
-  assert ('agyPingHomes' in ($enrolled.settings? | default {})) 'Missing private agy enrollment'
-  assert (($enrolled | reject settings.agyPingHomes) == $base) 'Private catalog differs from public policy'
+  assert ('agyPingAccounts' in ($enrolled.settings? | default {})) 'Missing private agy enrollment'
+  assert (($enrolled | reject settings.agyPingAccounts) == $base) 'Private catalog differs from public policy'
   $file
 }
 

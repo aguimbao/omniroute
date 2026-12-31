@@ -116,7 +116,7 @@ def check-flags [base: string, headers: record, --apply] {
     let flags = (http get --headers $headers $url | get flags)
     let required = {OMNIROUTE_EMERGENCY_FALLBACK: false, MODELS_CATALOG_PREFIX_MODE: canonical, OMNIROUTE_DISABLE_THINKING_LEVEL_VARIANTS: true}
     let managed = ($catalog.featureFlags? | default {})
-    if ($catalog.settings?.codexAutoPing? == 'all-oauth' or $catalog.settings?.agyPingHomes? != null) and (($env.OMNIROUTE_DISABLE_BACKGROUND_SERVICES? | default '' | str trim | str lowercase) in ['true' '1' 'on' 'yes']) {
+    if ($catalog.settings?.codexAutoPing? == 'all-oauth' or $catalog.settings?.agyPingAccounts? != null) and (($env.OMNIROUTE_DISABLE_BACKGROUND_SERVICES? | default '' | str trim | str lowercase) in ['true' '1' 'on' 'yes']) {
         error make {msg: 'Auto-ping requires background services'}
     }
     let pending = ($required | merge $managed | items {|key, value|

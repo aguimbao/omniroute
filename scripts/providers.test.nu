@@ -225,7 +225,7 @@ try {
     mkdir ($private | path dirname)
     ^chmod 0700 ($private | path dirname)
     assert error { stack-catalog $runtime --production }
-    let enrolled = ($actual | upsert settings (($actual.settings? | default {}) | insert agyPingHomes [aaaaaaaaaaaaaaaa]))
+    let enrolled = ($actual | upsert settings (($actual.settings? | default {}) | insert agyPingAccounts [aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa]))
     $enrolled | to toml | save --raw $private
     assert equal (stack-catalog $runtime --production) $private
     assert equal (stack-catalog $runtime) $public
@@ -239,8 +239,9 @@ for bad in [{featureFlags: {RADAR_ENABLED: 'false'}} {featureFlags: {UNSUPPORTED
 }
 for bad in [
     {sidebarActivePreset: custom} {cliCompatProviders: [other]} {codexAutoPing: scheduled}
-    {agyPingHomes: default} {agyPingHomes: []} {agyPingHomes: [default]}
-    {agyPingHomes: [aaaaaaaaaaaaaaaa aaaaaaaaaaaaaaaa]}
+    {agyPingHomes: [aaaaaaaaaaaaaaaa]} {agyPingAccounts: [aaaaaaaaaaaaaaaa]}
+    {agyPingAccounts: default} {agyPingAccounts: []} {agyPingAccounts: [default]}
+    {agyPingAccounts: [aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa]}
     {fallbackStrategy: random} {sessionAffinityTtlMs: 86400001} {sessionAffinityTtlMs: 86400000.0}
     {sessionAffinityTtlMs: '86400000'}
 ] { assert error { validate-catalog ($candidate | update settings ($candidate.settings | merge $bad)) } }
@@ -251,7 +252,7 @@ $env.PROVISION_CATALOG = ($candidate | to json -r)
     assert equal $env.DISABLE_CONTEXT_WINDOW_CHECKS "true"
     assert equal $env.RADAR_ENABLED "false"
     assert equal $env.CLI_COMPAT_CODEX "1"
-    assert equal $env.OMNIROUTE_AGY_PING_HOMES "aaaaaaaaaaaaaaaa"
+    assert equal $env.OMNIROUTE_AGY_PING_ACCOUNTS "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 ')
 let policy_mock = '
 def "http get" [--headers: record, url: string] {

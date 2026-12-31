@@ -31,7 +31,7 @@ def checkout [repo: string, dest: string, scratch: string] {
   ^git apply --cached $dispatch $native_patch
   let candidate = (^git write-tree | str trim)
   print $"Scoped candidate ($candidate)"
-  if $candidate != 'ae33e902e5d38717f394b1808e43734b81cf3e91' {
+  if $candidate != '432049859e1652ac90dc26dc58a876f7edeaf9c6' {
     error make {msg: 'Scoped candidate tree mismatch'}
   }
   ^git diff --binary --full-index --no-renames --cached $stock out> $scoped
