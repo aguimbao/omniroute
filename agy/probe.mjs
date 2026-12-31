@@ -245,7 +245,8 @@ if (phase === "fixture") {
         ],
       );
       assert.equal(rows[1].encrypted, 1);
-      const { agyHome } = JSON.parse(rows[0].provider_specific_data);
+      const { agyHome, agyAccountId } = JSON.parse(rows[0].provider_specific_data);
+      assert.equal(agyAccountId, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
       assert.match(agyHome, /^[a-f0-9]{16}$/);
       const file = `${data}/agy-homes/${agyHome}/.gemini/antigravity-cli/antigravity-oauth-token`;
       assert.equal(JSON.parse(readFileSync(file, "utf8")).id_token_email, "acp@example.invalid");

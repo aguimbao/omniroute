@@ -26,7 +26,7 @@ test("exports verified OAuth membership, not partial restores or deleted logins"
   const db = new DatabaseSync(join(dir, "storage.sqlite"));
   db.exec(`CREATE TABLE provider_connections (
     provider TEXT, auth_type TEXT, email TEXT, access_token TEXT, refresh_token TEXT,
-    id_token TEXT, expires_at TEXT, priority INTEGER, name TEXT, provider_specific_data TEXT, is_active INTEGER, test_status TEXT)`);
+    id_token TEXT, expires_at TEXT, priority INTEGER, name TEXT, provider_specific_data TEXT, is_active INTEGER, id TEXT)`);
   const insert = db.prepare(
     "INSERT INTO provider_connections VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 1, NULL)",
   );

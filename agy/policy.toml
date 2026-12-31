@@ -4,8 +4,8 @@ sessionAffinityTtlMs = 86400000
 sidebarActivePreset = 'all'
 cliCompatProviders = ['codex']
 codexAutoPing = 'all-oauth'
-# Synthetic home only. Replace with reviewed trial homes at activation, or omit.
-agyPingHomes = ['aaaaaaaaaaaaaaaa']
+# Synthetic account ID only. Replace with reviewed trial enrollment IDs at activation, or omit.
+agyPingAccounts = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']
 
 [featureFlags]
 DISABLE_CONTEXT_WINDOW_CHECKS = true

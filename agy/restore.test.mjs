@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { seal, unseal } from "./snapshot.mjs";
+import { acpId, enrolledAcp } from "./agy-state.mjs";
 
 // Exercise the pinned PR's real account creator and cleanup without starting a router.
 const rows = [];
@@ -49,6 +50,8 @@ const { persistAgyAcpConnection } = await import("./agyAcpAccounts.ts");
 const dir = mkdtempSync(join(tmpdir(), "agy-recovery-"));
 try {
   const id = "0123456789abcdef";
+  const accountId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const replacementId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   const email = "fixture@example.invalid";
   const psd = { transport: "acp", clientProfile: "cli", authMethod: "acp-login", agyHome: id };
   const file = (root, home) => join(root, home, ".gemini/antigravity-cli/antigravity-oauth-token");
@@ -60,11 +63,11 @@ try {
   mkdirSync(join(src, id, ".gemini/antigravity-cli"), { recursive: true, mode: 0o700 });
   writeFileSync(file(src, id), raw, { mode: 0o600 });
   const db = new DatabaseSync(join(dir, "storage.sqlite"));
-  db.exec(`CREATE TABLE provider_connections (provider, auth_type, name, email, provider_specific_data, is_active, test_status, access_token, refresh_token, id_token, expires_at, priority);
+  db.exec(`CREATE TABLE provider_connections (provider, auth_type, name, email, provider_specific_data, is_active, id, access_token, refresh_token, id_token, expires_at, priority);
     INSERT INTO provider_connections VALUES ('codex','oauth','Codex','test@example.invalid',null,1,null,'fixture','synthetic',null,null,1)`);
   db.prepare(
-    "INSERT INTO provider_connections VALUES ('agy','oauth','Fixture',?,?,1,null,null,null,null,null,1)",
-  ).run(email, JSON.stringify(psd));
+    "INSERT INTO provider_connections VALUES ('agy','oauth','Fixture',?,?,1,?,null,null,null,null,1)",
+  ).run(email, JSON.stringify(psd), accountId);
   db.close();
   const exporter = fileURLToPath(new URL("./export-connections.mjs", import.meta.url));
   const exportSnapshot = () =>
@@ -77,12 +80,19 @@ try {
   assert.ok(!value.includes("synthetic"));
   const saved = unseal(value, "fixture");
   const [account] = saved.agyAcp;
+  const recovered = new DatabaseSync(join(dir, "storage.sqlite"));
+  recovered
+    .prepare("UPDATE provider_connections SET id=?, provider_specific_data=? WHERE provider='agy'")
+    .run(replacementId, JSON.stringify({ ...psd, agyAccountId: accountId }));
+  recovered.close();
+  assert.deepEqual(unseal(exportSnapshot(), "fixture").agyAcp, [account]);
   const sealed = seal({ version: 1, ...saved, codex: [] }, "fixture");
   assert.deepEqual(unseal(sealed, "fixture").agyAcp, [account]);
   assert.throws(() => unseal(sealed, "wrong"));
   assert.throws(() => unseal(sealed.slice(0, -4), "fixture"));
   assert.deepEqual(account, {
     version: 1,
+    accountId,
     name: "Fixture",
     isActive: true,
     email,
@@ -92,10 +102,22 @@ try {
     restoreAcp(accounts, local, persistAgyAcpConnection, (_, fields) =>
       Object.assign(local[0], fields),
     );
-  for (const bad of [{ version: 2 }, { cliState: "%%%" }, { email: "other@example.invalid" }]) {
+  for (const bad of [
+    { version: 2 },
+    { cliState: "%%%" },
+    { email: "other@example.invalid" },
+    { accountId: id },
+    { accountId: null },
+  ]) {
     await assert.rejects(restore([{ ...account, ...bad }]));
   }
   await assert.rejects(restore([account, account]));
+  const other = {
+    ...account,
+    email: "other@example.invalid",
+    cliState: Buffer.from(raw.replace(email, "other@example.invalid")).toString("base64"),
+  };
+  await assert.rejects(restore([account, other]));
   await assert.rejects(restore([account], [{ email, provider: "agy" }]));
   globalThis.insertFixture = () => {
     throw Error("Synthetic database failure");
@@ -106,6 +128,13 @@ try {
   assert.equal(await restore([account]), 1);
   const [row] = rows;
   const home = row.providerSpecificData.agyHome;
+  const eligible = (list) => enrolledAcp(list, new Set([accountId]), dest);
+  assert.equal(acpId(row), accountId);
+  assert.deepEqual(eligible(rows), [row]);
+  assert.throws(() => eligible([row, { ...row, isActive: false }]));
+  assert.throws(() => eligible([{ ...row, email: other.email }]));
+  await assert.rejects(restore([other]));
+  await assert.rejects(restore([{ ...account, accountId: replacementId }]));
   assert.notEqual(home, id);
   assert.equal(row.providerSpecificData.transport, "acp");
   assert.equal(row.providerSpecificData.autoSync, true);
@@ -116,11 +145,14 @@ try {
   assert.equal(statSync(restored).mode & 0o777, 0o600);
   assert.equal(readFileSync(restored, "utf8"), raw);
   row.isActive = false;
+  assert.deepEqual(eligible(rows), []);
   row.testStatus = "expired";
   const newer = raw.replace("synthetic", "newer");
   writeFileSync(restored, newer);
   assert.equal(await restore([account]), 1);
   assert.equal(readFileSync(restored, "utf8"), newer);
+  assert.notEqual(row.providerSpecificData.agyHome, home);
+  assert.deepEqual(eligible(rows), [row]);
   assert.equal(row.isActive, true);
   rmSync(file(dest, row.providerSpecificData.agyHome));
   assert.equal(await restore([account]), 1);
@@ -157,6 +189,22 @@ try {
   assert.equal(connections.size, 2);
   await sync(seal({ version: 1, codex: [], agyAcp: [] }, "fixture"));
   assert.equal(connections.size, 0);
+  assert.deepEqual(eligible([...connections.values()]), []);
+  const relogin = { ...row, id: replacementId, providerSpecificData: { ...psd, agyHome: home } };
+  assert.deepEqual(eligible([relogin]), []);
+  assert.throws(() =>
+    eligible([
+      relogin,
+      {
+        ...row,
+        providerSpecificData: { ...relogin.providerSpecificData, agyAccountId: accountId },
+      },
+    ]),
+  );
+  const legacy = { ...account };
+  delete legacy.accountId;
+  await restore([legacy], [relogin]);
+  assert.deepEqual(eligible([relogin]), []);
   assert.equal(readFileSync(file(dest, homeBefore), "utf8"), raw);
   chmodSync(file(src, id), 0o644);
   assert.throws(exportSnapshot);

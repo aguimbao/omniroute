@@ -37,9 +37,52 @@ export function readSignIn(root, id, email) {
   return bytes.toString("base64");
 }
 
+function accountId(id) {
+  check(
+    typeof id === "string" &&
+      /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id),
+  );
+  return id;
+}
+
+// The original connection UUID survives a fresh-volume restore under a new database row.
+export function acpId(row) {
+  const data = row.providerSpecificData;
+  return accountId(Object.hasOwn(data, "agyAccountId") ? data.agyAccountId : row.id);
+}
+
+export function enrolledAcp(rows, enabled, root) {
+  const targets = [];
+  const ids = new Set();
+  const homes = new Set();
+  for (const row of rows) {
+    const data = row.providerSpecificData;
+    if (!data?.agyHome && data?.transport !== "acp" && data?.authMethod !== "acp-login") continue;
+    const id = acpId(row);
+    check(!ids.has(id) && !homes.has(data.agyHome));
+    ids.add(id);
+    homes.add(data.agyHome);
+    if (!enabled.has(id) || row.isActive !== true) continue;
+    check(
+      row.provider === "agy" &&
+        row.authType === "oauth" &&
+        data.transport === "acp" &&
+        data.authMethod === "acp-login" &&
+        data.clientProfile === "cli" &&
+        !row.accessToken &&
+        !row.refreshToken &&
+        !row.idToken &&
+        !row.apiKey,
+    );
+    readSignIn(root, data.agyHome, row.email);
+    targets.push(row);
+  }
+  return targets;
+}
+
 export function exportAcp(db, dataDir) {
   const rows = db
-    .prepare(`SELECT email, name, provider_specific_data, is_active, test_status,
+    .prepare(`SELECT id, email, name, provider_specific_data, is_active,
     coalesce(access_token,'') || coalesce(refresh_token,'') || coalesce(id_token,'') <> '' AS has_tokens
     FROM provider_connections WHERE provider='agy' AND auth_type='oauth' ORDER BY priority`)
     .all();
@@ -52,6 +95,7 @@ export function exportAcp(db, dataDir) {
     const cliState = readSignIn(join(dataDir, "agy-homes"), psd.agyHome, row.email);
     accounts.push({
       version: 1,
+      accountId: acpId({ id: row.id, providerSpecificData: psd }),
       email: row.email,
       name: row.name || row.email,
       isActive: !!row.is_active,
@@ -65,7 +109,12 @@ export function exportAcp(db, dataDir) {
 export function validate(accounts) {
   check(Array.isArray(accounts));
   const seen = new Set();
-  return accounts.map(({ version, email, name, cliState, isActive }) => {
+  const ids = new Set();
+  return accounts.map(({ version, email, name, cliState, isActive, accountId: id }) => {
+    if (id !== undefined) {
+      check(!ids.has(accountId(id)));
+      ids.add(id);
+    }
     check(
       version === 1 && typeof email === "string" && typeof name === "string" && name.length <= 256,
     );
@@ -76,6 +125,6 @@ export function validate(accounts) {
     const key = identity(raw);
     check(key === email.toLowerCase() && !seen.has(key));
     seen.add(key);
-    return { email, name, raw, isActive };
+    return { email, name, raw, isActive, accountId: id };
   });
 }

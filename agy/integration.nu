@@ -139,7 +139,7 @@ def main [dir: string, stock: string] {
         const cliState = Buffer.from(JSON.stringify({id_token_email: email, token: {refresh_token: "synthetic"}})).toString("base64");
         process.stdout.write(seal({
           version: 1,
-          agyAcp: [{version: 1, email, name: "Offline ACP", cliState, isActive: false}],
+          agyAcp: [{version: 1, accountId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", email, name: "Offline ACP", cliState, isActive: false}],
           codex: [{email: "codex@example.invalid", name: "Offline Codex", isActive: false,
             accessToken: "synthetic-access", refreshToken: "synthetic-refresh", idToken: null,
             expiresAt: null, workspaceId: null, chatgptUserId: null}],

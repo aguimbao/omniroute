@@ -366,22 +366,36 @@ index 808d49b82f5e5305ecd5afc774c9b66b96aa10c0..195909e390faa12683b1db026d27cee6
        if (!options.overwriteExisting) {
          throw new AgyAuthFileError(
            "An Antigravity CLI connection for this account already exists. Pass overwriteExisting: true to replace it.",
+diff --git a/src/app/api/providers/[id]/route.ts b/src/app/api/providers/[id]/route.ts
+index 2dab8ab3b9d8d018f603c74f1cff2dc529a5dcfe..1aea3641bacbed415b5daab49c30a402ffc8b8cc 100644
+--- a/src/app/api/providers/[id]/route.ts
++++ b/src/app/api/providers/[id]/route.ts
+@@ -56,7 +56,7 @@ import { retireUnreportedQuotaWindows } from "@/domain/quotaSnapshotPersistence"
+ // verification state, Alibaba free-tier quota state, custom header origins). A form loaded earlier carries
+ // stale copies, so PUT keeps the stored value and ignores whatever the client sends.
+ const SERVER_OWNED_PSD_KEY =
+-  /^(apiKeyHealth|verification(Url|At|CooldownUntil)|alibaba(No)?Free.*|customHeaderOverrideNames)$/;
++  /^(agyAccountId|agyHome|apiKeyHealth|verification(Url|At|CooldownUntil)|alibaba(No)?Free.*|customHeaderOverrideNames)$/;
+
+ function keepServerOwnedPsd(
+   merged: Record<string, unknown>,
 diff --git a/src/lib/services/quotaAutoPing.ts b/src/lib/services/quotaAutoPing.ts
-index b047d544d39e932a44466922977132dbcfe041dd..d7cf3c884635056dd8a8efb40d641c8a12facb1d 100644
+index b047d544d39e932a44466922977132dbcfe041dd..9d59b591f3ea0f5bbe40eb30e8182f1654f84dcb 100644
 --- a/src/lib/services/quotaAutoPing.ts
 +++ b/src/lib/services/quotaAutoPing.ts
-@@ -19,6 +19,10 @@
+@@ -19,6 +19,11 @@
   * no real timers, no real DB, no real network.
   */
 
 +import { existsSync } from "node:fs";
 +import { createAgyPingCheck } from "@omniroute/open-sse/services/agyCliModels.ts";
-+import { agyHomeOf } from "@omniroute/open-sse/services/agyCliPlatform.ts";
++import { accountsDir, agyHomeOf } from "@omniroute/open-sse/services/agyCliPlatform.ts";
++import { enrolledAcp } from "../../../agy-state.mjs";
 +import { isAgyAcpConnection } from "@omniroute/open-sse/services/agyTransport.ts";
  import { logger } from "@omniroute/open-sse/utils/logger.ts";
  import { sanitizeErrorMessage } from "@omniroute/open-sse/utils/error.ts";
  import type { BaseExecutor, ExecuteInput } from "@omniroute/open-sse/executors/base";
-@@ -510,7 +514,7 @@ async function pingConnection(
+@@ -510,7 +515,7 @@ async function pingConnection(
    const proxyInfo = await deps.resolveProxyForConnection(connection.id);
    await deps.runWithProxyContext(proxyInfo?.proxy ?? null, async () => {
      const current = await refreshConnectionForPing(connection, provider, deps, state, key, nowMs);
@@ -390,7 +404,7 @@ index b047d544d39e932a44466922977132dbcfe041dd..d7cf3c884635056dd8a8efb40d641c8a
 
      // Pace this the same way every other quota fetcher does. Placed after the skip
      // checks above so a connection that never reaches the network does not consume a
-@@ -627,7 +631,8 @@ async function pingProviderConnections(
+@@ -627,7 +632,8 @@ async function pingProviderConnections(
  ): Promise<void> {
    const connections = await deps.getProviderConnections({ provider, isActive: true });
    const targets = connections.filter(
@@ -400,7 +414,7 @@ index b047d544d39e932a44466922977132dbcfe041dd..d7cf3c884635056dd8a8efb40d641c8a
    );
    for (const connection of targets) {
      try {
-@@ -682,12 +687,67 @@ export async function runQuotaAutoPingTick(
+@@ -682,12 +688,61 @@ export async function runQuotaAutoPingTick(
  let schedulerInterval: ReturnType<typeof setInterval> | null = null;
  const schedulerState = createQuotaAutoPingState();
 
@@ -408,24 +422,18 @@ index b047d544d39e932a44466922977132dbcfe041dd..d7cf3c884635056dd8a8efb40d641c8a
 +let checkingAgy = false;
 +
 +async function checkAgyAccounts(deps: QuotaAutoPingDeps): Promise<void> {
-+  const enabled = process.env.OMNIROUTE_AGY_PING_HOMES;
++  const enabled = process.env.OMNIROUTE_AGY_PING_ACCOUNTS;
 +  if (!enabled || checkingAgy || !existsSync("/tmp/provision.done") || existsSync("/tmp/provision.failed")) return;
 +  checkingAgy = true;
 +  const timer = schedulerInterval;
 +  try {
-+    const homes = new Set(enabled.split(","));
++    const ids = new Set(enabled.split(","));
 +    const accounts = async () => {
 +      const rows = (await Promise.all(["agy", "antigravity"].map((provider) =>
-+        deps.getProviderConnections({ provider, isActive: true })))).flat();
++        deps.getProviderConnections({ provider })))).flat();
 +      const targets = [];
-+      const seen = new Set<string>();
-+      for (const row of rows) {
++      for (const row of enrolledAcp(rows, ids, accountsDir())) {
 +        const data = row.providerSpecificData;
-+        if (typeof data?.agyHome !== "string" || !homes.has(data.agyHome)) continue;
-+        if (seen.has(data.agyHome)) return [];
-+        seen.add(data.agyHome);
-+        if (row.isActive !== true || row.authType !== "oauth" || data.transport !== "acp" ||
-+            data.authMethod !== "acp-login" || data.clientProfile !== "cli" || row.accessToken || row.refreshToken) return [];
 +        if (!deps.canExecuteProvider(row.provider) || isRateLimited(row, Date.now()) ||
 +            await deps.isConnectionUnavailableToAuxiliaryActivity(row.id)) continue;
 +        targets.push({ id: row.id, provider: row.provider, isActive: true, authType: "oauth", providerSpecificData: data });
