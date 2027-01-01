@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.3](https://github.com/aguimbao/omniroute/compare/v2.3.2...v2.3.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **router:** upgrade OmniRoute to 3.8.57 and skip banned accounts during ACP quota checks ([#275](https://github.com/aguimbao/omniroute/issues/275)) ([7e7ce8b](https://github.com/aguimbao/omniroute/commit/7e7ce8b1026a296a925f3f1a50706ecd64b64a71))
+
 ## [2.3.2](https://github.com/aguimbao/omniroute/compare/v2.3.1...v2.3.2) (2026-12-31)
 
 
