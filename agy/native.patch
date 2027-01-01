@@ -20,18 +20,18 @@ index 1983164..0bed937 100644
 
  /**
 diff --git a/open-sse/handlers/chatCore.ts b/open-sse/handlers/chatCore.ts
-index 30c43a3c8853033421732ef2dde10ba5b619d870..0156ebf7687dd1ea423777e7ee2bdb176b8154a3 100644
+index 3e2dc52..a8be08a 100644
 --- a/open-sse/handlers/chatCore.ts
 +++ b/open-sse/handlers/chatCore.ts
-@@ -4,6 +4,7 @@ import type {
- } from "../utils/providerHttpAttempts.ts";
+@@ -5,6 +5,7 @@ import type {
  import { finalizeTranslatedRequest } from "./chatCore/translatedRequestFinalize.ts";
+ import { fitNodeOutputBudget } from "./chatCore/nodeOutputBudget.ts";
  import { isPassiveCodex, adoptPassiveCodex } from "../services/tokenRefresh/passiveCodex.ts";
 +import { resolveAgyTransport } from "../services/agyTransport.ts";
  import { isAntigravityRequestRefusal } from "../services/antigravity429Guard.ts";
+ import { learnToolLimitFromError } from "../services/toolLimitDetector.ts";
  import { enforceResponsesToolHistory } from "../translator/helpers/responsesToolHistory.ts";
- import {
-@@ -1329,7 +1330,13 @@ async function handleChatCoreInner({
+@@ -1333,7 +1334,13 @@ async function handleChatCoreInner({
    // One upstream Antigravity session per conversation (prompt-cache scope); the
    // non-streaming server-tool follow-up leg must reuse it, or it falls back to the
    // account-wide session and evicts parallel conversations' caches.
@@ -815,19 +815,25 @@ index f1d3c14..3e9a541 100644
    assert.match(error.message, /agent execution terminated/);
  });
 diff --git a/src/lib/tokenHealthCheck.ts b/src/lib/tokenHealthCheck.ts
-index 24302fa759cba58c217780cd685f0f0e88384687..458a5043b6556c31d66380ba8186150114df7f64 100644
+index 2aca71a..87dd1c8 100644
 --- a/src/lib/tokenHealthCheck.ts
 +++ b/src/lib/tokenHealthCheck.ts
-@@ -25,2 +25,3 @@ import { isTransientRefreshError } from "@omniroute/open-sse/services/tokenRefre
+@@ -26,6 +26,7 @@ import { ROTATION_LOCK_GROUP } from "@omniroute/open-sse/services/refreshSeriali
+ import { isTransientRefreshError } from "@omniroute/open-sse/services/tokenRefresh/transientError.ts";
+ import { cooldownUntilMs } from "@omniroute/open-sse/services/accountFallback.ts";
  import { readStoredVerificationUrl } from "@omniroute/open-sse/services/antigravityVerification.ts";
 +import { isAgyAcpConnection } from "@omniroute/open-sse/services/agyTransport.ts";
  import { pickMaskedDisplayValue } from "@/shared/utils/maskEmail";
-@@ -614,4 +615,5 @@ export async function checkConnection(conn: any) {
+ import { isAutomatedTestProcess } from "@/shared/utils/testProcess";
+ import {
+@@ -625,6 +626,7 @@ export async function checkConnection(conn: any) {
+
    const latestConnection = (await getCachedProviderConnectionById(conn.id)) || conn;
    conn = latestConnection;
 +  if (isAgyAcpConnection(conn)) return;
 
    // Per-provider opt-out of proactive refresh (e.g. Codex/OpenAI cascade
+   // providers) — their token stays on the reactive, serialized 401 path while
 diff --git a/src/lib/oauth/utils/agyAcpAccounts.ts b/src/lib/oauth/utils/agyAcpAccounts.ts
 index 872757fd47912220e7488cf1edce129bbf9463af..681e9708362881026f81f1595d834b2685809119 100644
 --- a/src/lib/oauth/utils/agyAcpAccounts.ts
@@ -868,10 +874,10 @@ index 6e132b6e0166d665a59f59a29d516a27a3750270..803ddde48a1028ff5852fd9ce014d98d
  export function antigravityBodyToMessages(body: unknown): AgyRequestBody {
    const envelope = isRecord(body) ? body : {};
 diff --git a/open-sse/translator/helpers/geminiHelper.ts b/open-sse/translator/helpers/geminiHelper.ts
-index f8d4d5a395706fc70aea80f09cbf74eff8a57126..a1d23418cd4b6e4fddac5f58736d2a79f70b3867 100644
+index 1e1a2e7..03d167c 100644
 --- a/open-sse/translator/helpers/geminiHelper.ts
 +++ b/open-sse/translator/helpers/geminiHelper.ts
-@@ -1050,6 +1050,7 @@ export const GEMINI_PLACEHOLDER_SCHEMA = Object.freeze({
+@@ -1121,6 +1121,7 @@ export const GEMINI_PLACEHOLDER_SCHEMA = Object.freeze({
  export function cleanJSONSchemaForAntigravity(
    schema: unknown,
    options: {
@@ -879,7 +885,7 @@ index f8d4d5a395706fc70aea80f09cbf74eff8a57126..a1d23418cd4b6e4fddac5f58736d2a79
      preserveNullable?: boolean;
      /** Request-wide `$ref` expansion budget, shared by tool and response schemas. */
      budget?: SchemaBudget;
-@@ -1063,6 +1064,8 @@ export function cleanJSONSchemaForAntigravity(
+@@ -1138,6 +1139,8 @@ export function cleanJSONSchemaForAntigravity(
    const meter = createSchemaMeter(options.budget ?? createSchemaBudget(), location);
    const root = cloneSchemaValue(schema);
    let cleaned = inlineLocalSchemaRefs(root, root, new Set<string>(), meter);
@@ -889,7 +895,7 @@ index f8d4d5a395706fc70aea80f09cbf74eff8a57126..a1d23418cd4b6e4fddac5f58736d2a79
    // Phase 0a: schema positions holding a non-object (array-shaped `properties`,
    // primitive property values, shorthand string / tuple `items`, strings inside
 diff --git a/open-sse/translator/helpers/geminiToolsSanitizer.ts b/open-sse/translator/helpers/geminiToolsSanitizer.ts
-index 74e28545381b850974372291d4d429f21049a69c..7c924981a5e78da9e2f2792acb3551e949fc0c4b 100644
+index 85b8a45..7a260ff 100644
 --- a/open-sse/translator/helpers/geminiToolsSanitizer.ts
 +++ b/open-sse/translator/helpers/geminiToolsSanitizer.ts
 @@ -19,6 +19,7 @@ type GeminiTool = {
@@ -911,8 +917,8 @@ index 74e28545381b850974372291d4d429f21049a69c..7c924981a5e78da9e2f2792acb3551e9
 +    acp: options.acp,
 +  };
 
-   for (const rawTool of tools) {
-     if (!isRecord(rawTool)) {
+   function hasToolName(
+     fn: Record<string, unknown>
 diff --git a/tests/unit/agy-cli-platform.test.ts b/tests/unit/agy-cli-platform.test.ts
 index 823cc4211e160bd3fc05c9ff2a54c0e7e0774c08..055b07e96949bd94b118926097f40abeb2f6ac3b 100644
 --- a/tests/unit/agy-cli-platform.test.ts
