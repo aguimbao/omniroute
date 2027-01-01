@@ -1,7 +1,7 @@
-export const stock = '1644dcc888f310047d4938f003ea535579475485'
+export const stock = 'e68fdfb763123165d0dab26e78042c778c2f3736'
 export const base = 'bacce96f586325dcfd8a0b0b4b44f97c9ee83795'
 export const pr = 'e25a1cc756b446dfdb323ba0eb9b76cce403db2e'
-const pin = 'docker.io/cheaperinference/omniroute:3.8.56@sha256:8ec985a2da33731839d8c19810cc19736aee9907ef3869800e167918c090aded'
+const pin = 'docker.io/cheaperinference/omniroute:3.8.57@sha256:ea0f21b9a1b5f2daa29cb7676fa22a5abb9dc467574f5cfb5238132ad33c56e5'
 const containerfile = path self ../Containerfile
 const dispatch = path self dispatch.patch
 const native_patch = path self native.patch
@@ -31,7 +31,7 @@ def checkout [repo: string, dest: string, scratch: string] {
   ^git apply --cached $dispatch $native_patch
   let candidate = (^git write-tree | str trim)
   print $"Scoped candidate ($candidate)"
-  if $candidate != '432049859e1652ac90dc26dc58a876f7edeaf9c6' {
+  if $candidate != '8b29138eebb5ed79003e4d7a352496f60a012c2d' {
     error make {msg: 'Scoped candidate tree mismatch'}
   }
   ^git diff --binary --full-index --no-renames --cached $stock out> $scoped

@@ -1,5 +1,5 @@
 diff --git a/open-sse/executors/antigravity.ts b/open-sse/executors/antigravity.ts
-index 38b8ffc3ab00b5082a6add9bfa6c8b18d9a08503..bb1b3392b6a8c6f1e055a52c2225bfd84563fe99 100644
+index d03518627b447d85111358da3a6f093e07d4f9d9..94a7b18434e879d664b53d0302f6ee038cd5e9d5 100644
 --- a/open-sse/executors/antigravity.ts
 +++ b/open-sse/executors/antigravity.ts
 @@ -1,6 +1,8 @@
@@ -11,7 +11,7 @@ index 38b8ffc3ab00b5082a6add9bfa6c8b18d9a08503..bb1b3392b6a8c6f1e055a52c2225bfd8
  import {
    BaseExecutor,
    mergeUpstreamExtraHeaders,
-@@ -862,6 +864,22 @@ async function discoverProjectAfterRefresh(
+@@ -861,6 +863,22 @@ async function discoverProjectAfterRefresh(
    return projectId;
  }
 
@@ -34,7 +34,7 @@ index 38b8ffc3ab00b5082a6add9bfa6c8b18d9a08503..bb1b3392b6a8c6f1e055a52c2225bfd8
  export class AntigravityExecutor extends BaseExecutor {
    streamReadinessTimeoutMs?: number;
 
-@@ -1217,6 +1235,9 @@ export class AntigravityExecutor extends BaseExecutor {
+@@ -1216,6 +1234,9 @@ export class AntigravityExecutor extends BaseExecutor {
      credentials: AntigravityCredentials,
      log?: ExecutorLog | null
    ): Promise<AntigravityCredentials | null> {
@@ -44,7 +44,7 @@ index 38b8ffc3ab00b5082a6add9bfa6c8b18d9a08503..bb1b3392b6a8c6f1e055a52c2225bfd8
      if (!credentials.refreshToken) return null;
 
      try {
-@@ -1528,6 +1549,25 @@ export class AntigravityExecutor extends BaseExecutor {
+@@ -1556,6 +1577,25 @@ export class AntigravityExecutor extends BaseExecutor {
     * exactly the same single call as before (zero extra upstream requests).
     */
    async execute(input: AntigravityExecuteInput) {
@@ -71,10 +71,10 @@ index 38b8ffc3ab00b5082a6add9bfa6c8b18d9a08503..bb1b3392b6a8c6f1e055a52c2225bfd8
      // account offers them in the native app/CLI. Select the CLI transport for
      // Hydrogen only, without mutating the stored account or probing another ID.
 diff --git a/open-sse/services/tokenRefresh.ts b/open-sse/services/tokenRefresh.ts
-index 55069485d7c6df2efd2eaa223f9132007b5b18ff..7eea331ad91ebdcc4b186832440d33e7578e5cd0 100755
+index 9c728062c84aaae007fa83b73985a587ca4fe228..d2de88651069e6d61436b717daf21f5af4627777 100755
 --- a/open-sse/services/tokenRefresh.ts
 +++ b/open-sse/services/tokenRefresh.ts
-@@ -56,6 +56,7 @@ import { refreshMuseCodeToken } from "./tokenRefresh/providers/museCode.ts";
+@@ -57,6 +57,7 @@ import { refreshMuseCodeToken } from "./tokenRefresh/providers/museCode.ts";
  import { refreshGitLabDuoToken } from "./tokenRefresh/providers/gitlabDuo.ts";
  import { refreshClaudeOAuthToken } from "./tokenRefresh/providers/claudeOAuth.ts";
  import { refreshGoogleToken } from "./tokenRefresh/providers/google.ts";
@@ -97,7 +97,7 @@ index 55069485d7c6df2efd2eaa223f9132007b5b18ff..7eea331ad91ebdcc4b186832440d33e7
        // the operator overrides the client via env, connections authorized by
        // the built-in desktop client must not be refreshed against the custom
 diff --git a/open-sse/services/usage.ts b/open-sse/services/usage.ts
-index 73a2e1ba653fcb95206d27f861c7963747d85ca7..802563c8482327d4059d5412a92140e5995f2b19 100644
+index 10eee02acd0e8528d8138bcd449eed430281bcbc..1bfda1a54fb91fea823df29308ba22e1633ea547 100644
 --- a/open-sse/services/usage.ts
 +++ b/open-sse/services/usage.ts
 @@ -41,6 +41,8 @@ import {
@@ -109,7 +109,7 @@ index 73a2e1ba653fcb95206d27f861c7963747d85ca7..802563c8482327d4059d5412a92140e5
  import { getCursorUsage } from "./usage/cursor.ts";
  import { getKimiUsage } from "./usage/kimi.ts";
  import { getCodexUsage } from "./usage/codex.ts";
-@@ -197,6 +199,9 @@ export async function getUsageForProvider(
+@@ -205,6 +207,9 @@ export async function getUsageForProvider(
        return await getGitHubUsage(accessToken, providerSpecificData, id || "");
      case "antigravity":
      case "agy":
@@ -120,7 +120,7 @@ index 73a2e1ba653fcb95206d27f861c7963747d85ca7..802563c8482327d4059d5412a92140e5
          ...options,
          accountEmail: email,
 diff --git a/open-sse/translator/request/openai-to-gemini.ts b/open-sse/translator/request/openai-to-gemini.ts
-index 312ebf7ad23ec9f7ddfd7e27e25eacafac96d00f..ea8d0a73c700b393ea89b34e762d94497c0ab7b4 100644
+index 5e6d35f520d90f822bd62d525e64685bf6d06424..ed35b29058f3e41b434649de2baafee226a7aff6 100644
 --- a/open-sse/translator/request/openai-to-gemini.ts
 +++ b/open-sse/translator/request/openai-to-gemini.ts
 @@ -10,6 +10,7 @@ import {
@@ -131,7 +131,7 @@ index 312ebf7ad23ec9f7ddfd7e27e25eacafac96d00f..ea8d0a73c700b393ea89b34e762d9449
  import { fixToolPairs } from "../../services/contextManager.ts";
  import {
    capMaxOutputTokens,
-@@ -195,6 +196,7 @@ type CloudCodeEnvelope = {
+@@ -197,6 +198,7 @@ type CloudCodeEnvelope = {
  };
 
  type GeminiToolNameOptions = {
@@ -139,7 +139,7 @@ index 312ebf7ad23ec9f7ddfd7e27e25eacafac96d00f..ea8d0a73c700b393ea89b34e762d9449
    stripNamespace?: boolean;
    signatureNamespace?: string | null;
    signaturelessToolCallMode?: "native" | "text" | "context";
-@@ -998,6 +1000,7 @@ export function openaiToCloudCodeGeminiRequest(
+@@ -1020,6 +1022,7 @@ export function openaiToCloudCodeGeminiRequest(
    body: Record<string, unknown>,
    stream: boolean,
    options: {
@@ -147,7 +147,7 @@ index 312ebf7ad23ec9f7ddfd7e27e25eacafac96d00f..ea8d0a73c700b393ea89b34e762d9449
      signatureNamespace?: string | null;
      signaturelessToolCallMode?: "native" | "text" | "context";
      supportsSignatureBypass?: boolean;
-@@ -1016,6 +1019,7 @@ export function openaiToCloudCodeGeminiRequest(
+@@ -1038,6 +1041,7 @@ export function openaiToCloudCodeGeminiRequest(
      {
        stripNamespace: true,
        signatureNamespace: options.signatureNamespace,
@@ -155,7 +155,7 @@ index 312ebf7ad23ec9f7ddfd7e27e25eacafac96d00f..ea8d0a73c700b393ea89b34e762d9449
        signaturelessToolCallMode: options.signaturelessToolCallMode,
        supportsSignatureBypass:
          options.supportsSignatureBypass ?? options.signaturelessToolCallMode !== "context",
-@@ -1088,7 +1092,7 @@ function dropBuiltinNamedDeclarations(
+@@ -1110,7 +1114,7 @@ function dropBuiltinNamedDeclarations(
    return cleanedTools.length > 0 ? cleanedTools : undefined;
  }
 
@@ -164,7 +164,7 @@ index 312ebf7ad23ec9f7ddfd7e27e25eacafac96d00f..ea8d0a73c700b393ea89b34e762d9449
    // Fall back to providerSpecificData.projectId — some connections (and post-refresh
    // credentials) store it there rather than at the top level, which otherwise produced a
    // spurious 422 "Missing Google projectId" on the Antigravity /v1beta path (#2480).
-@@ -1099,7 +1103,7 @@ function wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials = null) {
+@@ -1121,7 +1125,7 @@ function wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials = null) {
      credentials?.projectId ||
      (typeof providerSpecificProjectId === "string" ? providerSpecificProjectId : "");
 
@@ -173,7 +173,7 @@ index 312ebf7ad23ec9f7ddfd7e27e25eacafac96d00f..ea8d0a73c700b393ea89b34e762d9449
      console.warn(
        `[OmniRoute] Antigravity account is missing projectId. ` +
          `Attempting request with empty project — reconnect OAuth to resolve.`
-@@ -1137,10 +1141,12 @@ function wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials = null) {
+@@ -1159,10 +1163,12 @@ function wrapInCloudCodeEnvelope(model, cloudCodeRequest, credentials = null) {
    // with 429 RESOURCE_EXHAUSTED. Keep only the lightweight ANTIGRAVITY_DEFAULT_SYSTEM
    // in systemInstruction and relocate any client system content (which can be very
    // large — Hermes ~125k tokens) to the first user message.
@@ -190,7 +190,7 @@ index 312ebf7ad23ec9f7ddfd7e27e25eacafac96d00f..ea8d0a73c700b393ea89b34e762d9449
 
    envelope.request.tools = dropBuiltinNamedDeclarations(envelope.request.tools);
 
-@@ -1200,10 +1206,13 @@ export function openaiToAntigravityRequest(model, body, stream, credentials = nu
+@@ -1222,10 +1228,13 @@ export function openaiToAntigravityRequest(model, body, stream, credentials = nu
    const allowSignatureBypass =
      process.env.ANTIGRAVITY_ALLOW_SIGNATURE_BYPASS === "1" ||
      process.env.ANTIGRAVITY_ALLOW_SIGNATURE_BYPASS?.toLowerCase() === "true";
@@ -206,7 +206,7 @@ index 312ebf7ad23ec9f7ddfd7e27e25eacafac96d00f..ea8d0a73c700b393ea89b34e762d9449
    });
 
    if (isClaude) {
-@@ -1223,7 +1232,7 @@ export function openaiToAntigravityRequest(model, body, stream, credentials = nu
+@@ -1245,7 +1254,7 @@ export function openaiToAntigravityRequest(model, body, stream, credentials = nu
      if (antigravityCap !== null) cloudCodeRequest.generationConfig.maxOutputTokens = antigravityCap;
    }
 
@@ -216,10 +216,10 @@ index 312ebf7ad23ec9f7ddfd7e27e25eacafac96d00f..ea8d0a73c700b393ea89b34e762d9449
    // Requests without an explicit limit use the native upstream default.
    const clientRequestedMaxTokens = body.max_tokens ?? body.max_completion_tokens;
 diff --git a/src/app/api/providers/[id]/models/route.ts b/src/app/api/providers/[id]/models/route.ts
-index 6e787190b848a540526eeae2ef4223daa1670948..dc4c8a7b4d8414e00993ff2104393b992daea1b0 100644
+index 366b91749c3f5b6fa5f5714658389c9dd5d73e5a..7d90e7a0533ca081d81fdaaff7f975f700f91a24 100644
 --- a/src/app/api/providers/[id]/models/route.ts
 +++ b/src/app/api/providers/[id]/models/route.ts
-@@ -73,6 +73,8 @@ import {
+@@ -83,6 +83,8 @@ import {
    fetchGheCopilotModels,
  } from "@omniroute/open-sse/services/githubCopilotModels.ts";
  import { fetchKiroAvailableModels } from "@omniroute/open-sse/services/kiroModels.ts";
@@ -228,7 +228,7 @@ index 6e787190b848a540526eeae2ef4223daa1670948..dc4c8a7b4d8414e00993ff2104393b99
  import { resolveClineModels } from "@omniroute/open-sse/services/clinepassModels.ts";
  import {
    buildGlmCodingHeaders,
-@@ -1942,6 +1944,29 @@ export async function GET(
+@@ -2004,6 +2006,29 @@ export async function GET(
 
        const staticModels = getStaticModelsForProvider(provider) || [];
 
@@ -259,7 +259,7 @@ index 6e787190b848a540526eeae2ef4223daa1670948..dc4c8a7b4d8414e00993ff2104393b99
          const fallback = buildDiscoveryFallbackResponse({
            cacheWarning: "OAuth token unavailable — using cached catalog",
 diff --git a/src/app/api/providers/[id]/test/route.ts b/src/app/api/providers/[id]/test/route.ts
-index d6d401ffef00d9e95e32d71daf0d67ccbe2354e5..434ef4f695857b42d3c3e54acdba55e47ba8c87a 100644
+index d14a011c15ce522a9627ee427b5cce46049a80c7..a8cedd9b8d364f59f4b73249c68ed3770f0cde1a 100644
 --- a/src/app/api/providers/[id]/test/route.ts
 +++ b/src/app/api/providers/[id]/test/route.ts
 @@ -43,6 +43,7 @@ import {
@@ -270,7 +270,7 @@ index d6d401ffef00d9e95e32d71daf0d67ccbe2354e5..434ef4f695857b42d3c3e54acdba55e4
  import { persistConnectionTestHealth } from "./connectionTestHealth";
  import { runQueuedConnectionTest } from "./connectionTestQueue";
  import { lockModelIfPerModelQuota } from "@omniroute/open-sse/services/accountFallback.ts";
-@@ -1280,6 +1281,9 @@ async function runConnectionTest(
+@@ -1281,6 +1282,9 @@ async function runConnectionTest(
    // every sweep reports a false "Token invalid or revoked" 401 and cools the
    // connection down. Returns null for non-app-server connections (fall through).
    const appServerResult = await testCodexAppServerConnection(connection);
@@ -280,7 +280,7 @@ index d6d401ffef00d9e95e32d71daf0d67ccbe2354e5..434ef4f695857b42d3c3e54acdba55e4
 
    if ((runtime as any)?.diagnosis) {
      result = {
-@@ -1294,6 +1298,8 @@ async function runConnectionTest(
+@@ -1295,6 +1299,8 @@ async function runConnectionTest(
        rosebudMetadata = { rosebudAccount: account, rosebudLastChecked: new Date().toISOString() };
        return account;
      });
@@ -289,7 +289,7 @@ index d6d401ffef00d9e95e32d71daf0d67ccbe2354e5..434ef4f695857b42d3c3e54acdba55e4
    } else if (appServerResult) {
      result = await runWithProxyContext(proxyInfo?.proxy || null, () =>
        Promise.resolve(appServerResult)
-@@ -1357,7 +1363,7 @@ async function runConnectionTest(
+@@ -1358,7 +1364,7 @@ async function runConnectionTest(
    // it on (new connections start isActive:false and would stay off /v1/models forever), unless an
    // operator switched it off or the caller passed activateUnverified:false (#16190).
    if (result.skipped === true) {
@@ -299,10 +299,10 @@ index d6d401ffef00d9e95e32d71daf0d67ccbe2354e5..434ef4f695857b42d3c3e54acdba55e4
          await persist(connectionId, { isActive: true });
        } catch (activateError) {
 diff --git a/src/i18n/messages/en.json b/src/i18n/messages/en.json
-index c67c4d4109dd00d750da082b6e1ce9442f1deaac..97d2838ff2aebf9a584d75dffe506c60abd82cf2 100644
+index c5580bd8522fae6c3fdacbc2b61112d183dcb169..d1b58a28612232455b9930818cc35ca20f9a1b88 100644
 --- a/src/i18n/messages/en.json
 +++ b/src/i18n/messages/en.json
-@@ -7124,6 +7124,7 @@
+@@ -7472,6 +7472,7 @@
      "mistralVibeSaving": "Saving…",
      "mistralVibeSaveConnection": "Save Connection",
      "agyImportTitle": "Connect Antigravity (Google Cloud Code)",
@@ -310,7 +310,7 @@ index c67c4d4109dd00d750da082b6e1ce9442f1deaac..97d2838ff2aebf9a584d75dffe506c60
      "agyImportTabLocal": "1-Click Local CLI",
      "agyImportTabSingle": "File / Paste Token",
      "agyImportTabBulk": "Bulk Import",
-@@ -7169,6 +7170,19 @@
+@@ -7517,6 +7518,19 @@
      "agyImportResultsSummary": "Succeeded: {success} · Failed: {failed} · Total: {total}",
      "agyImportReplaceBulk": "Replace existing connections on email match",
      "agyImportSubmitBulk": "Import all",
@@ -367,7 +367,7 @@ index 808d49b82f5e5305ecd5afc774c9b66b96aa10c0..195909e390faa12683b1db026d27cee6
          throw new AgyAuthFileError(
            "An Antigravity CLI connection for this account already exists. Pass overwriteExisting: true to replace it.",
 diff --git a/src/app/api/providers/[id]/route.ts b/src/app/api/providers/[id]/route.ts
-index 2dab8ab3b9d8d018f603c74f1cff2dc529a5dcfe..1aea3641bacbed415b5daab49c30a402ffc8b8cc 100644
+index 5adf62ff318f419d761711d3130a743c4362d7dd..c4c0f0ee1a7a81c04fb0b5359d0c3cc8c0b535c2 100644
 --- a/src/app/api/providers/[id]/route.ts
 +++ b/src/app/api/providers/[id]/route.ts
 @@ -56,7 +56,7 @@ import { retireUnreportedQuotaWindows } from "@/domain/quotaSnapshotPersistence"
@@ -380,7 +380,7 @@ index 2dab8ab3b9d8d018f603c74f1cff2dc529a5dcfe..1aea3641bacbed415b5daab49c30a402
  function keepServerOwnedPsd(
    merged: Record<string, unknown>,
 diff --git a/src/lib/services/quotaAutoPing.ts b/src/lib/services/quotaAutoPing.ts
-index b047d544d39e932a44466922977132dbcfe041dd..9d59b591f3ea0f5bbe40eb30e8182f1654f84dcb 100644
+index 119e2bf1deb6a12e677d4c6f2848a19eb7620e68..25bb1d1e228d7fc98d510e7686245999330dec24 100644
 --- a/src/lib/services/quotaAutoPing.ts
 +++ b/src/lib/services/quotaAutoPing.ts
 @@ -19,6 +19,11 @@
@@ -395,7 +395,7 @@ index b047d544d39e932a44466922977132dbcfe041dd..9d59b591f3ea0f5bbe40eb30e8182f16
  import { logger } from "@omniroute/open-sse/utils/logger.ts";
  import { sanitizeErrorMessage } from "@omniroute/open-sse/utils/error.ts";
  import type { BaseExecutor, ExecuteInput } from "@omniroute/open-sse/executors/base";
-@@ -510,7 +515,7 @@ async function pingConnection(
+@@ -513,7 +518,7 @@ async function pingConnection(
    const proxyInfo = await deps.resolveProxyForConnection(connection.id);
    await deps.runWithProxyContext(proxyInfo?.proxy ?? null, async () => {
      const current = await refreshConnectionForPing(connection, provider, deps, state, key, nowMs);
@@ -404,17 +404,17 @@ index b047d544d39e932a44466922977132dbcfe041dd..9d59b591f3ea0f5bbe40eb30e8182f16
 
      // Pace this the same way every other quota fetcher does. Placed after the skip
      // checks above so a connection that never reaches the network does not consume a
-@@ -627,7 +632,8 @@ async function pingProviderConnections(
- ): Promise<void> {
-   const connections = await deps.getProviderConnections({ provider, isActive: true });
-   const targets = connections.filter(
--    (conn) => conn.isActive !== false && conn.authType === "oauth" && enabledMap[conn.id] === true
-+    (conn) => conn.isActive !== false && conn.authType === "oauth" &&
-+      enabledMap[conn.id] === true && !isAgyAcpConnection(conn)
+@@ -634,7 +639,8 @@ async function pingProviderConnections(
+       conn.isActive !== false &&
+       !isBannedTestStatus(conn.testStatus) &&
+       conn.authType === "oauth" &&
+-      enabledMap[conn.id] === true
++      enabledMap[conn.id] === true &&
++      !isAgyAcpConnection(conn)
    );
    for (const connection of targets) {
      try {
-@@ -682,12 +688,61 @@ export async function runQuotaAutoPingTick(
+@@ -689,12 +695,62 @@ export async function runQuotaAutoPingTick(
  let schedulerInterval: ReturnType<typeof setInterval> | null = null;
  const schedulerState = createQuotaAutoPingState();
 
@@ -434,7 +434,8 @@ index b047d544d39e932a44466922977132dbcfe041dd..9d59b591f3ea0f5bbe40eb30e8182f16
 +      const targets = [];
 +      for (const row of enrolledAcp(rows, ids, accountsDir())) {
 +        const data = row.providerSpecificData;
-+        if (!deps.canExecuteProvider(row.provider) || isRateLimited(row, Date.now()) ||
++        if (isBannedTestStatus(row.testStatus) || !deps.canExecuteProvider(row.provider) ||
++            isRateLimited(row, Date.now()) ||
 +            await deps.isConnectionUnavailableToAuxiliaryActivity(row.id)) continue;
 +        targets.push({ id: row.id, provider: row.provider, isActive: true, authType: "oauth", providerSpecificData: data });
 +      }
@@ -477,10 +478,10 @@ index b047d544d39e932a44466922977132dbcfe041dd..9d59b591f3ea0f5bbe40eb30e8182f16
    }, QUOTA_AUTOPING_TICK_INTERVAL_MS);
    schedulerInterval.unref?.();
 diff --git a/src/lib/usage/providerLimits.ts b/src/lib/usage/providerLimits.ts
-index c1e42caa7965784d32a018094288d23fcfd4090f..e770808df5e6bf28dfa23045fe351d8e032d50fa 100644
+index 972034cfb3ebfd19ec391633fdbd9f2026afbf80..64e64c1314878c740037199426bcd9d8c31e1ce6 100644
 --- a/src/lib/usage/providerLimits.ts
 +++ b/src/lib/usage/providerLimits.ts
-@@ -72,6 +72,7 @@ import {
+@@ -70,6 +70,7 @@ import {
  } from "./codexResetCreditList";
  import { getCredentialRefreshExecutor } from "@omniroute/open-sse/executors/credential.ts";
  import { getUsageForProvider } from "@omniroute/open-sse/services/usage.ts";
@@ -488,7 +489,7 @@ index c1e42caa7965784d32a018094288d23fcfd4090f..e770808df5e6bf28dfa23045fe351d8e
  import { getCodexAppServerUsageAccountKey } from "@omniroute/open-sse/services/usage/codexAppServer.ts";
  import {
    fetchAndSeedClaudeResetCreditUsage,
-@@ -255,7 +256,7 @@ function hasRetrieveUserQuotaSource(
+@@ -263,7 +264,7 @@ function hasRetrieveUserQuotaSource(
    if (!cache?.quotas) return false;
    return Object.values(cache.quotas).some((quota) => {
      if (!isRecord(quota)) return false;
@@ -497,7 +498,7 @@ index c1e42caa7965784d32a018094288d23fcfd4090f..e770808df5e6bf28dfa23045fe351d8e
    });
  }
 
-@@ -1208,6 +1209,27 @@ async function fetchLiveProviderLimitsWithOptions(
+@@ -1182,6 +1183,27 @@ async function fetchLiveProviderLimitsWithOptions(
    const antigravityLocks = prepareAntigravityLockRecovery(connection, options);
    options = antigravityLocks.options;
 
@@ -523,34 +524,34 @@ index c1e42caa7965784d32a018094288d23fcfd4090f..e770808df5e6bf28dfa23045fe351d8e
 +  }
 +
    if (connection.authType !== "oauth") {
+     const nonOauthCodexFence = codexFenceBeforeRead(connection);
      // L3: route the API-key usage/quota fetch through the connection's proxy context,
-     // mirroring the OAuth branch below (proxyInfo?.proxy ?? null). Without this, API-key
 diff --git a/src/server/authz/routeGuard.ts b/src/server/authz/routeGuard.ts
-index ad8c36de5763bd538c45193897c4e3a3376abf06..b6401fe25e87b046302975fa26f1bc791cd348a0 100644
+index dae9fbdcf17b8c329f03eec71176a083f65c9426..3b2fb479f5c78b0b497c6266dfaf6c1ba4d3215f 100644
 --- a/src/server/authz/routeGuard.ts
 +++ b/src/server/authz/routeGuard.ts
-@@ -107,6 +107,7 @@ export const LOCAL_ONLY_API_PREFIXES: ReadonlyArray<string> = [
-   // Dashboard HTML stays out of this list: a reverse proxy is not loopback, so
+@@ -108,6 +108,7 @@ export const LOCAL_ONLY_API_PREFIXES: ReadonlyArray<string> = [
    // gating the page logged the session out. The JSON API above stays local-only.
+   "/api/providers/agy-acp/images", // Runs the signed-in local CLI to generate images.
    "/api/providers/agy-auth/apply-local", // spawns `secret-tool` through detectLocalAgyTokenRaw() and reads host-local token files (Hard Rules #15 + #17). Exact entry on purpose: the sibling import, import-bulk and zip-extract routes only parse what the request carries, and tunnel-served dashboards use them.
 +  "/api/providers/agy-auth/acp-login/", // starts and finishes `agy acp --login` (open-sse/services/agyCliLogin.ts): a child process that must outlive the start request to hand over the link, then read the code. Prefix on purpose — start and complete spawn/hold it (Hard Rules #15 + #17).
    "/api/providers/cursor/agent-availability", // credential-free dashboard-nudge check: spawns `cursor-agent status --format json` via checkCursorAgentAvailability()/getCachedCursorAgentAvailability() (src/lib/cursor/renewal.ts) — RCE-via-tunnel surface (Hard Rules #15 + #17). Narrow-scoped like /login and /refresh-cursor, not the whole /api/providers/ tree. Placed under /api/providers/ rather than /api/oauth/ because /api/oauth/ is PUBLIC-classified and never reaches this LOCAL_ONLY gate.
    "/api/providers/mistral-vibe/runtime-status", // probes local `vibe` / `vibe-acp` runtime via getCliRuntimeStatus("mistral-vibe") and checks $VIBE_HOME/.env presence (Hard Rules #15 + #17).
    "/api/modality-bridge/video/", // Video Bridge status + extraction broker; fixed ffmpeg/ffprobe subprocesses, strict loopback only (Hard Rules #15 + #17)
 diff --git a/src/shared/constants/spawnCapablePrefixes.ts b/src/shared/constants/spawnCapablePrefixes.ts
-index 74ce03c691ec509604ba234a38ec9cd15f5d2dca..f26a1e240e13c4901d37672fad9fc2883c5ba77a 100644
+index 37e425a634c48c0ecf6deb1017b150aa0bff82c6..10392d2f093015daba21af2e33fc59a8ad9e23e5 100644
 --- a/src/shared/constants/spawnCapablePrefixes.ts
 +++ b/src/shared/constants/spawnCapablePrefixes.ts
-@@ -111,6 +111,7 @@ export const SPAWN_CAPABLE_PATTERNS: ReadonlyArray<RegExp> = [
-   /^\/api\/providers\/cursor\/agent-availability\/?$/, // static path (no dynamic segment), but kept in this array alongside its /api/providers/ siblings rather than the flat SPAWN_CAPABLE_PREFIXES array — spawns cursor-agent status via checkCursorAgentAvailability()/getCachedCursorAgentAvailability() (Hard Rules #15 + #17)
+@@ -112,6 +112,7 @@ export const SPAWN_CAPABLE_PATTERNS: ReadonlyArray<RegExp> = [
    /^\/api\/providers\/mistral-vibe\/runtime-status\/?$/, // probes local `vibe` / `vibe-acp` runtime via getCliRuntimeStatus("mistral-vibe") (Hard Rules #15 + #17)
+   /^\/api\/providers\/agy-acp\/images\/?$/, // Uses the local Antigravity CLI.
    /^\/api\/providers\/agy-auth\/apply-local\/?$/, // static path kept with its /api/providers/ siblings, like cursor/agent-availability above — spawns `secret-tool` via detectLocalAgyTokenRaw() (Hard Rules #15 + #17)
 +  /^\/api\/providers\/agy-auth\/acp-login(\/.*)?$/, // static path, same family — starts and finishes `agy acp --login` via agyCliLogin.ts (Hard Rules #15 + #17)
    /^\/api\/providers\/[^/]+\/chatgpt-web-codex-doctor\/?$/, // spawns via getTunnelRuntimeStatus() → spawnSync("...","runtimes status") (open-sse/executors/chatgpt-web-codex/tunnelClient.ts). Mirrors LOCAL_ONLY_API_PATTERNS in routeGuard.ts; keep the two in sync (GHSA-9q3h-mjm5-f4gj).
    // S-01 (#15159): web-provider validation spawns `<bin> acp --agent-type summarizer`.
    // Mirrors LOCAL_ONLY_API_PATTERNS (every LOCAL_ONLY pattern must have a twin here).
 diff --git a/open-sse/handlers/imageGeneration.ts b/open-sse/handlers/imageGeneration.ts
-index 0d2ac4ddecb90a8c4b5c76c7adbb634981a3dc36..950c1edc5a556ee622628f57fa4afabb671cc285 100644
+index 5d79dea7a6d540c864483981d9777b35d6cf687e..c931d18eb3b82c45c8f5f1cc9a9881838cb0e83f 100644
 --- a/open-sse/handlers/imageGeneration.ts
 +++ b/open-sse/handlers/imageGeneration.ts
 @@ -1,3 +1,4 @@
@@ -558,7 +559,7 @@ index 0d2ac4ddecb90a8c4b5c76c7adbb634981a3dc36..950c1edc5a556ee622628f57fa4afabb
  import { applyOpenRouterRouting } from "../services/openRouterRouting.ts";
  import { randomUUID } from "crypto";
  import { falSelectionEndpoint, isLegacyFalEndpoint } from "../config/falEndpoint.ts";
-@@ -505,6 +506,10 @@ export async function handleImageGeneration({
+@@ -493,6 +494,11 @@ export async function handleImageGeneration({
      };
    }
 
@@ -566,11 +567,12 @@ index 0d2ac4ddecb90a8c4b5c76c7adbb634981a3dc36..950c1edc5a556ee622628f57fa4afabb
 +      isAgyAcpConnection({ provider, providerSpecificData: credentials?.providerSpecificData })) {
 +    return { success: false, status: 403, error: "Antigravity images are unavailable on ACP." };
 +  }
-   if (provider === "openrouter") {
-     const routing = await applyOpenRouterRouting(body, "image");
-     if ("error" in routing) return { success: false, ...routing };
++
+   // H3 accepts a native batch of up to ten images, including partial successes.
+   if (isMinimaxH3(provider, model)) {
+     return requestMinimaxH3({
 diff --git a/src/app/api/oauth/[provider]/[action]/route.ts b/src/app/api/oauth/[provider]/[action]/route.ts
-index 0ed2443c4673d044a1481ea0b57c3a7d70252ee5..7700e7c78a07dfd32ff9dbf97e17b2d434e29b52 100755
+index 4c47bfcb444153ff360c40dd65bc90e444372f92..91e7d42747fb799e63b122eb547fa207a6835e8f 100755
 --- a/src/app/api/oauth/[provider]/[action]/route.ts
 +++ b/src/app/api/oauth/[provider]/[action]/route.ts
 @@ -1,3 +1,4 @@
@@ -578,7 +580,7 @@ index 0ed2443c4673d044a1481ea0b57c3a7d70252ee5..7700e7c78a07dfd32ff9dbf97e17b2d4
  import { NextResponse } from "next/server";
  import { timingSafeEqual } from "crypto";
  import {
-@@ -191,6 +192,9 @@ export async function GET(
+@@ -190,6 +191,9 @@ export async function GET(
 
    try {
      const { provider, action } = await params;
@@ -588,7 +590,7 @@ index 0ed2443c4673d044a1481ea0b57c3a7d70252ee5..7700e7c78a07dfd32ff9dbf97e17b2d4
      const { searchParams } = new URL(request.url);
 
      if (action === "authorize") {
-@@ -461,6 +465,9 @@ export async function POST(
+@@ -460,6 +464,9 @@ export async function POST(
 
    try {
      const { provider, action } = await params;
@@ -599,7 +601,7 @@ index 0ed2443c4673d044a1481ea0b57c3a7d70252ee5..7700e7c78a07dfd32ff9dbf97e17b2d4
      // Phase 1 hotfix (2026-05-29): retired PKCE flows return 410 Gone before
      // body parsing. Devin CLI `poll-callback` is permanently retired;
 diff --git a/src/app/api/oauth/[provider]/import-export/route.ts b/src/app/api/oauth/[provider]/import-export/route.ts
-index 6036342f4a6758f8ea59aed4d40c7f7531d3dc73..1ee1387ec719d4bfde1a128a49f335ef54bb8e17 100644
+index 747a78105724a4a91b310e5f802faed01b1c49ad..24b0d0de225ccd77a36cfc91f39c8e4cc2c8fe39 100644
 --- a/src/app/api/oauth/[provider]/import-export/route.ts
 +++ b/src/app/api/oauth/[provider]/import-export/route.ts
 @@ -1,3 +1,4 @@
@@ -637,7 +639,7 @@ index ad1cf15f257395767a246a29d9d8645959f82f71..e05274ac1033f89e87f51023c88eb127
      let rawBody: unknown;
      try {
 diff --git a/src/app/api/providers/agy-auth/apply-local/route.ts b/src/app/api/providers/agy-auth/apply-local/route.ts
-index a57daa0c334b2fb8cb578f80086730a6e1e32eb5..444caf1e744e1d43bf3950b6247439d20ebda6db 100644
+index 3e969796df6c67c732413d3de0510914cb7bc9a1..cc23e9092c9c661a05db764ad7342f97fecfb9ef 100644
 --- a/src/app/api/providers/agy-auth/apply-local/route.ts
 +++ b/src/app/api/providers/agy-auth/apply-local/route.ts
 @@ -1,3 +1,4 @@
@@ -645,7 +647,7 @@ index a57daa0c334b2fb8cb578f80086730a6e1e32eb5..444caf1e744e1d43bf3950b6247439d2
  import { NextResponse } from "next/server";
  import { requireManagementAuth } from "@/lib/api/requireManagementAuth";
  import {
-@@ -29,6 +30,9 @@ function sanitizeConnectionForResponse(connection: Record<string, unknown>) {
+@@ -17,6 +18,9 @@ import { sanitizeConnectionForResponse } from "../../sanitizeConnectionForRespon
  export async function POST(request: Request) {
    const authError = await requireManagementAuth(request);
    if (authError) return authError;
@@ -656,7 +658,7 @@ index a57daa0c334b2fb8cb578f80086730a6e1e32eb5..444caf1e744e1d43bf3950b6247439d2
    const auditContext = getAuditRequestContext(request);
 
 diff --git a/src/app/api/providers/agy-auth/import-bulk/route.ts b/src/app/api/providers/agy-auth/import-bulk/route.ts
-index 4d550da41766d37ad1122b70008586b2af5b0cf5..70b4ee76132b69bfb0394d3651e1122642f7824b 100644
+index 4981fad5f2fe0bc0ee0dabb1aa6cb59de64ce431..aab688e85f2b93955f21db8d9005b00d30bcf93b 100644
 --- a/src/app/api/providers/agy-auth/import-bulk/route.ts
 +++ b/src/app/api/providers/agy-auth/import-bulk/route.ts
 @@ -1,3 +1,4 @@
@@ -664,7 +666,7 @@ index 4d550da41766d37ad1122b70008586b2af5b0cf5..70b4ee76132b69bfb0394d3651e11226
  import { NextResponse } from "next/server";
  import { requireManagementAuth } from "@/lib/api/requireManagementAuth";
  import {
-@@ -28,6 +29,9 @@ function sanitizeConnectionForResponse(connection: Record<string, unknown>) {
+@@ -16,6 +17,9 @@ import { sanitizeConnectionForResponse } from "../../sanitizeConnectionForRespon
  export async function POST(request: Request) {
    const authError = await requireManagementAuth(request);
    if (authError) return authError;
@@ -675,7 +677,7 @@ index 4d550da41766d37ad1122b70008586b2af5b0cf5..70b4ee76132b69bfb0394d3651e11226
    const auditContext = getAuditRequestContext(request);
 
 diff --git a/src/app/api/providers/agy-auth/import/route.ts b/src/app/api/providers/agy-auth/import/route.ts
-index 95d5c5c399f0fdc7b1f2f84e7364bbe0f4c352df..80281c7d1c83c66a7c2ec42916423e43429c66f2 100644
+index 9c364e2cf4156d46b674aad2edd5d8b43d7563d1..f73ba4147144c7d8e05bd0478e1bdf27bfd6f211 100644
 --- a/src/app/api/providers/agy-auth/import/route.ts
 +++ b/src/app/api/providers/agy-auth/import/route.ts
 @@ -1,3 +1,4 @@
@@ -683,7 +685,7 @@ index 95d5c5c399f0fdc7b1f2f84e7364bbe0f4c352df..80281c7d1c83c66a7c2ec42916423e43
  import { NextResponse } from "next/server";
  import { requireManagementAuth } from "@/lib/api/requireManagementAuth";
  import {
-@@ -28,6 +29,9 @@ function sanitizeConnectionForResponse(connection: Record<string, unknown>) {
+@@ -16,6 +17,9 @@ import { sanitizeConnectionForResponse } from "../../sanitizeConnectionForRespon
  export async function POST(request: Request) {
    const authError = await requireManagementAuth(request);
    if (authError) return authError;
@@ -694,7 +696,7 @@ index 95d5c5c399f0fdc7b1f2f84e7364bbe0f4c352df..80281c7d1c83c66a7c2ec42916423e43
    const auditContext = getAuditRequestContext(request);
 
 diff --git a/src/lib/oauth/utils/cliProxyAuthImport.ts b/src/lib/oauth/utils/cliProxyAuthImport.ts
-index 8121c9d100463de37e1ac7871304ff9ed1ac154f..bb37d55a0cb6b4cdf375f22f493fc7edd15c4af6 100644
+index d75f80360d217bdc30aeb0cca96c33969825b2a4..8eb15c5ce10d11fe5a7bf361e5f04d181e641aa4 100644
 --- a/src/lib/oauth/utils/cliProxyAuthImport.ts
 +++ b/src/lib/oauth/utils/cliProxyAuthImport.ts
 @@ -1,3 +1,4 @@
@@ -702,7 +704,7 @@ index 8121c9d100463de37e1ac7871304ff9ed1ac154f..bb37d55a0cb6b4cdf375f22f493fc7ed
  /**
   * #1934: import OAuth credentials saved by CLIProxyAPI (router-for-me/CLIProxyAPI)
   * from its config dir (`~/.cli-proxy-api/`) so users don't have to re-login every
-@@ -76,7 +77,7 @@ export function parseCliProxyAuthRecord(raw: unknown, now: number = 0): ParsedCl
+@@ -93,7 +94,7 @@ export function parseCliProxyAuthRecord(raw: unknown, now: number = 0): ParsedCl
    const type = asString(record.type)?.toLowerCase();
    if (!type) return null;
    const provider = CLIPROXY_TYPE_TO_PROVIDER[type];
@@ -712,15 +714,15 @@ index 8121c9d100463de37e1ac7871304ff9ed1ac154f..bb37d55a0cb6b4cdf375f22f493fc7ed
    if (provider === "muse-code") {
      const dcaToken =
 diff --git a/src/sse/services/auth.ts b/src/sse/services/auth.ts
-index 41e87a7282bfb39278d8c78d981e28d12976b82f..d311f6e25128a037ae005d4912c6e4b2c3c40394 100644
+index 5e853c21bdf9bbbdab5b14e1e30dfa24710ed5e3..c355b1f067a3c8afb9edfa59b12b742496e29dfb 100644
 --- a/src/sse/services/auth.ts
 +++ b/src/sse/services/auth.ts
 @@ -1,3 +1,4 @@
 +import { isAgyAcpConnection } from "@omniroute/open-sse/services/agyTransport.ts";
  import { shouldAbortFallbackOnCodeBuddyRestriction } from "@omniroute/open-sse/config/providerErrorRules.ts";
- import { selectedAstraCatalog, refreshAstraCatalog } from "./astraInventory.ts";
  import {
-@@ -2825,6 +2826,7 @@ export async function getProviderCredentialsWithQuotaPreflight(
+   astraClientVersionRefusal,
+@@ -2864,6 +2865,7 @@ export async function getProviderCredentialsWithQuotaPreflight(
    requestedModel: string | null = null,
    options: CredentialSelectionOptions = {}
  ) {
