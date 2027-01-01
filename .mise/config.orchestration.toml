@@ -10,7 +10,7 @@ flag "-n --no-cache" help="Bypass cache for local image build"
 flag "-t --test" help="Use test isolated stack (omniroute-test-*)"
 '''
 run = '''
-const OMNIROUTE_IMAGE = "ghcr.io/aguimbao/omniroute:2.3.2@sha256:f7d9117b4c7442a6833b47b38f0c26521e67dcc9b7eff99841c85622b5863387"
+const OMNIROUTE_IMAGE = "ghcr.io/aguimbao/omniroute:2.3.3@sha256:ccb4574868726022500e6577bf293f1abefc772fd07f58cd78e0334389ac9bfa"
 
 let build_requested = (($env.usage_build? | default "false") == "true")
 let no_cache = (($env.usage_no_cache? | default "false") == "true")
